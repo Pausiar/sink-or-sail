@@ -37,4 +37,81 @@ export const TUNING = {
       dusk: 1,
     },
   },
+  /** Geometría y números del barco (PLAN.md §2.3, §2.4 y M2.1). Origen: quilla en la sección central. */
+  ship: {
+    /** Eslora (m). */
+    lengthM: 14,
+    /** Calado de diseño: altura de la línea de flotación sobre la quilla (m). */
+    draftM: 1.6,
+    /** Altura de la cubierta sobre la línea de flotación (m). */
+    freeboardM: 1.4,
+    /** Semi-manga máxima en la flotación, a media eslora (m). Manga total 4,2 m. */
+    maxHalfBeamM: 2.1,
+    /** Semi-manga del espejo de popa (m). */
+    sternHalfBeamM: 1.6,
+    /** Exponente de afinamiento de la proa: mayor = proa más larga y fina. */
+    bowTaperExp: 3,
+    /** Exponente de afinamiento de la popa: mayor = popa más abrupta. */
+    sternTaperExp: 2.5,
+    /** Quilla sobre la sección central: altura de la quilla de proa (m). */
+    keelRiseBowM: 0.9,
+    /** Quilla de popa: altura (m). */
+    keelRiseSternM: 0.3,
+    /** Forma de la sección bajo flotación (ancho = manga · t^exp): mayor = fondo más afilado y casco más estrecho. */
+    sectionExp: 4.8,
+    /** Masa en vacío (kg). Define el calado de equilibrio y el volumen de boyancia. */
+    massEmptyKg: 12000,
+    /** Densidad del agua de mar (kg/m^3). */
+    waterDensityKgM3: 1025,
+    /** Bodega: eslora, manga, altura bajo cubierta (m). Centrada en la eslora. */
+    holdLengthM: 9,
+    holdWidthM: 3.4,
+    holdHeightM: 1.8,
+    /** Mástil: altura sobre cubierta (m) y posición longitudinal (m, + proa). */
+    mastHeightM: 11,
+    mastZM: 1,
+    /** Timón: altura sobre cubierta (m) y posición en popa (m). */
+    rudderHeightM: 1.2,
+    rudderZM: -6.6,
+    /** Cabrestante: posición en proa (m) y altura sobre cubierta (m). */
+    capstanZM: 5.4,
+    capstanHeightM: 0.9,
+    /** Escalera cubierta -> bodega: posición longitudinal (m, centro-popa) y ancho (m). */
+    stairZM: -2,
+    stairWidthM: 0.8,
+    /** Ranuras de agujero: 8 por banda sobre la flotación y 8 por banda bajo ella (16 en total). */
+    holeSlotsPerSide: 12,
+    holeSlotsBelowPerSide: 8,
+    /** Posición vertical de las ranuras bajo flotación (m por debajo de la flotación). */
+    holeBelowDepthM: 0.5,
+    /** Ranuras bajo flotación: rango longitudinal (m, desde popa a proa). */
+    holeBelowZFromM: -5.6,
+    holeBelowZToM: 5.6,
+    /** Altura de las ranuras sobre flotación (m sobre la flotación). */
+    holeAboveHeightM: 0.6,
+    /** Ranuras sobre flotación: rango longitudinal (m). */
+    holeAboveZFromM: -4.2,
+    holeAboveZToM: 4.2,
+    /** Puntos de boyancia: filas (eslora) x columnas (manga). Deben sumar 24. */
+    buoyancyRows: 8,
+    buoyancyColumns: 3,
+    /** Imbornales: 2 en la bodega, uno a cada banda (x = ±, z). */
+    scupperXM: 1.5,
+    scupperZM: 3.5,
+    /** Banco de carpintero en la bodega: posición (x, z) y tamaño (m). */
+    benchX: -0.9,
+    benchZ: 2.5,
+    benchSizeM: [1.6, 0.8, 0.5] as const,
+    /** Caja de tablas en la bodega: posición (x, z) y tamaño (m). */
+    plankBoxX: 0.9,
+    plankBoxZ: 2.5,
+    plankBoxSizeM: [1, 0.6, 0.6] as const,
+    /** Espejo de la bodega: posición z (pared de popa) y tamaño ancho x alto (m). */
+    mirrorZM: -4.4,
+    mirrorSizeM: [1.2, 1.0] as const,
+    /** Espesor del espejo (m). */
+    mirrorThicknessM: 0.05,
+    /** Escala de abordaje en popa: radio del volumen de abordaje (m). */
+    boardingRadiusM: 1.5,
+  },
 } as const;

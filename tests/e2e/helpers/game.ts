@@ -1,0 +1,34 @@
+import type { Page } from 'playwright/test';
+
+/** Subconjunto del estado de la sim que usan los tests e2e. */
+export interface SimSnapshot {
+  tick: number;
+  timeS: number;
+  seed: number;
+  phase: string;
+}
+
+/** Espera a que `window.__game.ready` sea true (máximo 20 s). */
+export async function waitReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: 20_000 });
+}
+
+/** Pausa el bucle de rAF para que solo avance `step`. */
+export async function pause(page: Page): Promise<void> {
+  await page.evaluate(() => window.__game?.pause());
+}
+
+/** Avanza n ticks de sim de forma síncrona. */
+export async function step(page: Page, n: number): Promise<void> {
+  await page.evaluate((count) => window.__game?.step(count), n);
+}
+
+/** Copia del estado de la sim. */
+export async function state(page: Page): Promise<SimSnapshot> {
+  return (await page.evaluate(() => window.__game?.state())) as SimSnapshot;
+}
+
+/** Hash uint32 del estado de la sim. */
+export async function hash(page: Page): Promise<number> {
+  return await page.evaluate(() => window.__game?.hash() ?? -1);
+}

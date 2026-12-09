@@ -1,0 +1,40 @@
+{
+  "name": "sink-or-sail",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "purity": "node scripts/check-sim-purity.mjs",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "sim": "tsx scripts/sim.ts",
+    "check": "bash scripts/check-all.sh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pausiar/sink-or-sail.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Pausiar/sink-or-sail/issues"
+  },
+  "homepage": "https://github.com/Pausiar/sink-or-sail#readme",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "playwright": "^1.65.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "private": true
+}

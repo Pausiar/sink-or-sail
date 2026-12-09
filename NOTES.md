@@ -2,8 +2,10 @@
 
 ## Pendiente
 - RESUELTO (M1.5b-fix): `HEIGHT_OUTPUT` calculaba la altura por vértice e interpolaba por triángulos de 2 m (error máx. 0,127 m en tormenta). Ahora el fragment evalúa la altura exacta por píxel. Medido con 64 puntos (semilla fija, ±30 m): clear y storm en t = 0, 3,7 y 11,2 s, error máx. 0,0045 m (storm) y 0,0006 m (clear), todo <= 0,05 m.
+- Pendiente M1.2/M1.5c: en las capturas `ocean-high` se ve una costura horizontal entre anillos LOD (clear y dusk a y≈240 px; overcast, storm y dusk a y≈90 px) y motas de espuma blancas sueltas sobre el agua (umbral del jacobiano en `oceanShader.ts`).
 
 ## Decisiones
+- M1.5c: `tests/e2e/waves-coherence.spec.ts` compara 64 puntos (semilla fija, ±30 m) en clear y storm, t = 0 (en el timeS real, ya que hay ticks antes del pause), 3,7 y 11,2 s; umbral máx. 0,05 m, media < 0,01 m y rango CPU > 0,1 m. Si falta EXT_color_buffer_float se marca skip. `scripts/capture.ts` (`npm run capture -- --milestone M1`) genera `captures/<hito>/` (versionadas, no están en .gitignore).
 - M1.5b-fix: en `HEIGHT_OUTPUT` el vértice no se desplaza (queda en el plano de reposo, la cobertura es la misma rejilla) y el fragment usa `vWorldPos.xz` como punto de reposo, con el mismo punto fijo de 3 iteraciones que `waterHeightAt` y devuelve `disp.y`. El modo normal no cambió (captura idéntica píxel a píxel). `ocean.ts` no se tocó.
 - M1.5a: `sampleWaterGPU` interpola bilinealmente entre centros de píxel (256² sobre 64×64 m). Los puntos fuera de ±32 m lanzan RangeError. Escena en `main.ts`: cúpula de cielo sigue a la cámara; el cubo y el spinner visual se retiran (el spinner sigue en la sim).
 - M1.5a: el vuelo debugFly arranca activado (solo DEV o VITE_TEST) mientras no exista el barco; el HUD de ayuda se quita en el primer clic. `ocean.update` recibe el tiempo de la sim (`state.timeS`) y `windDir` 0 fijo hasta M3.

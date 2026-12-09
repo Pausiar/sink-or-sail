@@ -1,6 +1,7 @@
 // Cámara de depuración (modo debugFly) y presets de posición.
 // La matemática es pura (sin DOM y sin three en runtime) para poder testearla en Node.
 import type { PerspectiveCamera } from 'three';
+import { TUNING } from '../../shared/tuning';
 
 export interface Vec3 {
   x: number;
@@ -15,14 +16,14 @@ export interface Angles {
   pitch: number;
 }
 
-/** Velocidad de vuelo normal en m/s. */
-export const DEBUG_FLY_SPEED = 10;
-/** Velocidad de vuelo con Shift en m/s (x4). */
-export const DEBUG_FLY_SPEED_FAST = 40;
-/** Límite de pitch en grados (±). */
-export const PITCH_LIMIT_DEG = 89;
-/** Radianes de giro por píxel de ratón con pointer lock. */
-export const MOUSE_LOOK_SENSITIVITY = 0.002;
+/** Velocidad de vuelo normal en m/s (valor en TUNING.camera). */
+export const DEBUG_FLY_SPEED = TUNING.camera.debugFlySpeedMs;
+/** Velocidad de vuelo con Shift en m/s (valor en TUNING.camera). */
+export const DEBUG_FLY_SPEED_FAST = TUNING.camera.debugFlySpeedFastMs;
+/** Límite de pitch en grados (±) (valor en TUNING.camera). */
+export const PITCH_LIMIT_DEG = TUNING.camera.pitchLimitDeg;
+/** Radianes de giro por píxel de ratón con pointer lock (valor en TUNING.camera). */
+export const MOUSE_LOOK_SENSITIVITY = TUNING.camera.mouseLookSensitivity;
 
 const TAU = Math.PI * 2;
 const PITCH_LIMIT = (PITCH_LIMIT_DEG * Math.PI) / 180;

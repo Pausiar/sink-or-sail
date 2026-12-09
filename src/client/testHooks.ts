@@ -1,4 +1,9 @@
 /** Ganchos de prueba expuestos como `window.__game`. Se instalan solo desde main.ts en DEV o VITE_TEST=1. */
+import * as THREE from 'three';
+import type { LookName } from '../shared/lookPresets';
+import type { CameraPresetName } from './render/camera';
+import type { Ocean, OceanParams } from './render/ocean';
+import type { SkyDome } from './render/sky';
 
 /** Tiempos medidos por el cliente (ms). */
 export interface PerfSample {
@@ -10,7 +15,13 @@ export interface PerfSample {
   frames: number;
 }
 
-/** Contrato de `window.__game` en M0. */
+/** Punto del plano horizontal (m). */
+export interface WaterPoint {
+  x: number;
+  z: number;
+}
+
+/** Contrato de `window.__game`. */
 export interface GameHooks {
   /** true cuando la sim está creada y se ha dibujado el primer frame. */
   readonly ready: boolean;
@@ -25,6 +36,14 @@ export interface GameHooks {
   /** Eventos desde la última lectura. Vacío hasta que la sim exponga su cola de eventos. */
   events(): unknown[];
   perf(): PerfSample;
+  /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
+  camera(preset: CameraPresetName): void;
+  /** Cambia el look (cielo, sol, niebla, exposición y escala de olas). */
+  look(name: LookName): void;
+  /** Altura del agua en CPU (waterHeightAt) con el tiempo de la sim, waveScale y windDir actuales. */
+  waterHeightCPU(x: number, z: number): number;
+  /** Altura del agua en GPU en cada punto (ver sampleWaterHeightsGPU). */
+  sampleWaterGPU(points: WaterPoint[]): number[];
 }
 
 declare global {
@@ -36,4 +55,91 @@ declare global {
 /** Instala `window.__game`. El llamador decide la condición (DEV o VITE_TEST). */
 export function installTestHooks(hooks: GameHooks): void {
   window.__game = hooks;
+}
+
+/** Lado de la lectura cenital de altura (px). Constante de prueba, no de diseño. */
+const PROBE_SIZE_PX = 256;
+/** Lado del área cubierta por la lectura cenital (m), centrada en el origen. */
+const PROBE_EXTENT_M = 64;
+const PROBE_HALF_M = PROBE_EXTENT_M / 2;
+/** Altura de la cámara cenital (m); el océano está en y = 0 y el rango de vista llega hasta 0. */
+const PROBE_CAMERA_Y_M = 100;
+
+/** Datos del océano que necesita la lectura GPU. */
+export interface WaterProbeContext {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  readonly ocean: Ocean;
+  readonly sky: SkyDome;
+  /** Parámetros por frame del océano vigentes (sin cámara). */
+  params(): OceanParams;
+  /** Tiempo de la sim (s), el mismo que usa el render del océano. */
+  timeS(): number;
+}
+
+/**
+ * Altura del agua en GPU en los puntos pedidos. Renderiza el océano con HEIGHT_OUTPUT desde una
+ * cámara ortográfica cenital a un render target Float de PROBE_SIZE_PX² que cubre
+ * PROBE_EXTENT_M², lee los píxeles e interpola bilinealmente entre centros de píxel.
+ * Restaura siempre el estado de render (salida de altura, cielo, render target), incluso si falla.
+ * Lanza un Error si falta EXT_color_buffer_float (WebGL2 sin extensión de punto flotante).
+ */
+export function sampleWaterHeightsGPU(ctx: WaterProbeContext, points: readonly WaterPoint[]): number[] {
+  const gl = ctx.renderer.getContext();
+  if (!gl.getExtension('EXT_color_buffer_float')) {
+    throw new Error('EXT_color_buffer_float no disponible: no se puede leer la altura del océano en GPU');
+  }
+  for (const p of points) {
+    if (Math.abs(p.x) > PROBE_HALF_M || Math.abs(p.z) > PROBE_HALF_M) {
+      throw new RangeError(`punto (${p.x}, ${p.z}) fuera de la lectura de ${PROBE_EXTENT_M} m`);
+    }
+  }
+
+  const n = PROBE_SIZE_PX;
+  const rt = new THREE.WebGLRenderTarget(n, n, { type: THREE.FloatType, format: THREE.RGBAFormat });
+  const cam = new THREE.OrthographicCamera(-PROBE_HALF_M, PROBE_HALF_M, PROBE_HALF_M, -PROBE_HALF_M, 0.1, 500);
+  cam.position.set(0, PROBE_CAMERA_Y_M, 0);
+  cam.up.set(0, 0, -1);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+
+  const skyWasVisible = ctx.sky.mesh.visible;
+  const buf = new Float32Array(n * n * 4);
+  try {
+    ctx.ocean.update(cam, ctx.timeS(), ctx.params());
+    ctx.ocean.setHeightOutput(true);
+    ctx.sky.mesh.visible = false;
+    ctx.renderer.setRenderTarget(rt);
+    ctx.renderer.clear();
+    ctx.renderer.render(ctx.scene, cam);
+    ctx.renderer.readRenderTargetPixels(rt, 0, 0, n, n, buf);
+  } finally {
+    ctx.renderer.setRenderTarget(null);
+    ctx.sky.mesh.visible = skyWasVisible;
+    ctx.ocean.setHeightOutput(false);
+    rt.dispose();
+  }
+
+  const v = new THREE.Vector3();
+  return points.map((p) => {
+    // Coordenadas de píxel continuas: el centro del píxel i está en i (readPixels, origen abajo-izquierda).
+    v.set(p.x, 0, p.z).project(cam);
+    const fx = ((v.x + 1) / 2) * n - 0.5;
+    const fy = ((v.y + 1) / 2) * n - 0.5;
+    const x0 = clampIndex(Math.floor(fx), n);
+    const y0 = clampIndex(Math.floor(fy), n);
+    const x1 = clampIndex(x0 + 1, n);
+    const y1 = clampIndex(y0 + 1, n);
+    const tx = Math.min(1, Math.max(0, fx - x0));
+    const ty = Math.min(1, Math.max(0, fy - y0));
+    const h = (ix: number, iy: number): number => buf[(iy * n + ix) * 4]!;
+    const top = h(x0, y0) + (h(x1, y0) - h(x0, y0)) * tx;
+    const bottom = h(x0, y1) + (h(x1, y1) - h(x0, y1)) * tx;
+    return top + (bottom - top) * ty;
+  });
+}
+
+/** Limita un índice de píxel al rango válido [0, n-1]. */
+function clampIndex(i: number, n: number): number {
+  return Math.min(n - 1, Math.max(0, i));
 }

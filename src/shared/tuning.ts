@@ -4,6 +4,17 @@ export const TUNING = {
   spinnerSpeedRadPerS: 0.5,
   /** Gravedad vertical del mundo físico (m/s^2). */
   gravityY: -9.81,
+  /** Cámara de depuración (debugFly, PLAN.md §1.4 y M1.4). */
+  camera: {
+    /** Velocidad de vuelo normal (m/s). */
+    debugFlySpeedMs: 10,
+    /** Velocidad de vuelo con Shift (m/s). */
+    debugFlySpeedFastMs: 40,
+    /** Límite de inclinación vertical (grados, ±). */
+    pitchLimitDeg: 89,
+    /** Radianes de giro por píxel de ratón con pointer lock. */
+    mouseLookSensitivity: 0.002,
+  },
   /** Olas Gerstner compartidas por CPU y GPU (PLAN.md §1.7 y §2.2). */
   waves: {
     /** Longitudes de onda (m). */

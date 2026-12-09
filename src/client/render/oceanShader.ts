@@ -15,8 +15,8 @@ export const OCEAN_LOOK = {
   /** Cuánto se acerca el color de agua al somero con la visión rasante. */
   shallowTint: 0.35,
   /** Jacobiano horizontal: espuma entre estos dos valores (1 = plano, <1 = cresta comprimida). */
-  foamJacobianLo: 0.55,
-  foamJacobianHi: 0.85,
+  foamJacobianLo: 0.4,
+  foamJacobianHi: 0.6,
   foamStrength: 0.8,
   /** Especular del sol (Blinn-Phong) y reflejo del disco solar en el cielo reflejado. */
   sunSpecPower: 600,
@@ -140,11 +140,17 @@ uniform vec3 uShallowColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform vec3 uZenithColor;
+// Hueco del anillo: su cuadrado interior lo dibuja el anillo más fino (sin solapes).
+uniform vec2 uHoleMin;
+uniform vec2 uHoleMax;
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 varying float vJacobian;
 ${SKY_AT_GLSL}
 void main() {
+  if (all(greaterThan(vWorldPos.xz, uHoleMin)) && all(lessThan(vWorldPos.xz, uHoleMax))) {
+    discard;
+  }
 #ifdef HEIGHT_OUTPUT
   gl_FragColor = vec4(vWorldPos.y, 0.0, 0.0, 1.0);
 #else

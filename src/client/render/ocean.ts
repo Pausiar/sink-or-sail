@@ -20,15 +20,17 @@ export interface OceanParams {
 const CELLS = 64; // celdas por lado de cada anillo: 64x64 celdas, 65x65 vértices
 const RING_COUNT = 7; // anillos concéntricos
 const BASE_CELL_M = 2; // celda del anillo 0 (paso de snap mínimo)
+/** Valor de hueco vacío: con min > max el descarte nunca se activa. */
+const EMPTY = 1e9;
 
 /**
  * Océano en anillos LOD concéntricos. Cada anillo es un cuadrado de CELLS x CELLS celdas que
  * comparten una misma geometría unitaria y se escalan por su celda. El anillo i tiene celda
  * BASE_CELL_M * 2^i (anillo 0: 2 m, extensión 128 m; anillo 6: 128 m, extensión 8192 m).
- * Los anillos se solapan (no hay huecos): los exteriores quedan bajo los interiores con
- * polygonOffset, así no aparecen costuras ni grietas y no hace falta regenerar índices.
- * Cada anillo sigue a la cámara con su propio paso de snap (su celda), para que los vértices
- * caigan siempre en la misma rejilla mundial y no naden.
+ * El anillo i dibuja su cuadrado menos el cuadrado del anillo i-1 (descarte en fragment shader),
+ * con el hueco encogido una celda del anillo i-1 para tapar grietas de muestreo en el borde.
+ * Así no hace falta regenerar índices. El centro de cada anillo se redondea a su propia celda,
+ * para que sus vértices caigan siempre en la misma rejilla mundial.
  */
 export class Ocean {
   /** Grupo con los anillos. Añadirlo a la escena. */
@@ -38,6 +40,8 @@ export class Ocean {
   private readonly rings: THREE.Mesh[] = [];
   private readonly geometry: THREE.BufferGeometry;
   private readonly cells: number[] = [];
+  /** Uniforms de hueco de cada anillo (uHoleMin/uHoleMax); el anillo 0 no tiene hueco. */
+  private readonly holeUniforms: { min: THREE.Vector2; max: THREE.Vector2 }[] = [];
 
   constructor() {
     this.mesh = new THREE.Group();
@@ -46,26 +50,23 @@ export class Ocean {
     const shaders = buildOceanShaders();
 
     for (let i = 0; i < RING_COUNT; i++) {
-      // Un material por anillo (solo para su polygonOffset) con los mismos uniforms compartidos.
+      const cell = BASE_CELL_M * 2 ** i;
+      // Hueco vacío por defecto (min > max nunca descarta). Cada anillo tiene su propio hueco y
+      // comparte el resto de uniforms por referencia.
+      const hole = { min: new THREE.Vector2(EMPTY, EMPTY), max: new THREE.Vector2(-EMPTY, -EMPTY) };
+      this.holeUniforms.push(hole);
       const material = new THREE.ShaderMaterial({
         vertexShader: shaders.vertexShader,
         fragmentShader: shaders.fragmentShader,
-        uniforms: this.uniforms,
+        uniforms: { ...this.uniforms, uHoleMin: { value: hole.min }, uHoleMax: { value: hole.max } },
         fog: false,
         toneMapped: true,
       });
-      if (i > 0) {
-        // Los anillos exteriores quedan detrás de los interiores en el mismo plano.
-        material.polygonOffset = true;
-        material.polygonOffsetFactor = 1;
-        material.polygonOffsetUnits = 2 * i;
-      }
       const ring = new THREE.Mesh(this.geometry, material);
       ring.frustumCulled = false;
       ring.renderOrder = i;
-      const cell = BASE_CELL_M * 2 ** i;
-      this.cells.push(cell);
       ring.scale.set(cell, 1, cell);
+      this.cells.push(cell);
       this.mesh.add(ring);
       this.materials.push(material);
       this.rings.push(ring);
@@ -85,10 +86,23 @@ export class Ocean {
     u.uFogDensity!.value = params.fogDensity;
     (u.uZenithColor!.value as THREE.Color).set(params.zenithColor ?? LOOK_PRESETS.clear.zenithColor);
 
+    // Centro de cada anillo: su celda. El hueco del anillo i es el cuadrado completo del anillo i-1.
     for (let i = 0; i < this.rings.length; i++) {
       const cell = this.cells[i]!;
       const ring = this.rings[i]!;
-      ring.position.set(snap(camera.position.x, cell), 0, snap(camera.position.z, cell));
+      const cx = snap(camera.position.x, cell);
+      const cz = snap(camera.position.z, cell);
+      ring.position.set(cx, 0, cz);
+      if (i > 0) {
+        // El hueco se encoge una celda del anillo interior: la franja que queda solapada tapa las
+        // grietas de muestreo en el borde (el solape es de la misma superficie, sin costuras).
+        const prev = this.rings[i - 1]!;
+        const prevCell = this.cells[i - 1]!;
+        const half = (CELLS / 2) * prevCell - prevCell;
+        const hole = this.holeUniforms[i]!;
+        hole.min.set(prev.position.x - half, prev.position.z - half);
+        hole.max.set(prev.position.x + half, prev.position.z + half);
+      }
     }
   }
 

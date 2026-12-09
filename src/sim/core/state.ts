@@ -8,9 +8,17 @@ export interface PlayerState {
   readonly id: PlayerId;
 }
 
+/** Pose y velocidades del barco en coordenadas del mundo (m, m/s, rad/s). */
+export interface ShipPose {
+  readonly pos: { readonly x: number; readonly y: number; readonly z: number };
+  readonly quat: { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
+  readonly linvel: { readonly x: number; readonly y: number; readonly z: number };
+  readonly angvel: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 /**
  * Estado completo de la simulación. Campos opcionales hasta que llegue su hito
- * (p. ej. `ship` se rellena en M2).
+ * (`ship` es null hasta `Simulation.spawnShip()`, M2.2).
  */
 export interface GameState {
   tick: number;
@@ -18,7 +26,7 @@ export interface GameState {
   seed: number;
   phase: GamePhase;
   players: PlayerState[];
-  ship: null;
+  ship: ShipPose | null;
 }
 
 /** Estado inicial determinista para una semilla. */

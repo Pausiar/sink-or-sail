@@ -113,5 +113,14 @@ export const TUNING = {
     mirrorThicknessM: 0.05,
     /** Escala de abordaje en popa: radio del volumen de abordaje (m). */
     boardingRadiusM: 1.5,
+    /** Centro de masa del barco: bajo la cubierta (m) (PLAN.md §1.7, estabilidad). */
+    comBelowDeckM: 0.6,
+    /** Altura de la quilla al crear el barco, sobre el agua en reposo (m). */
+    spawnKeelY: 0.5,
+    /** Radios de giro de la inercia (m): cabeceo (eje x), guiñada (eje y), balanceo (eje z).
+     * Balanceo elegido para periodo ≈ 5 s con GM ≈ 4,8 m (ver NOTES.md, M2.2). */
+    pitchRadiusM: 4,
+    yawRadiusM: 4,
+    rollRadiusM: 5.5,
   },
 } as const;

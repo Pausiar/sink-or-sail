@@ -9,7 +9,7 @@
     "purity": "node scripts/check-sim-purity.mjs",
     "test": "vitest run",
     "e2e": "playwright test",
-    "sim": "tsx scripts/sim.ts",
+    "sim": "tsx scripts/sim-run.ts",
     "check": "bash scripts/check-all.sh"
   },
   "repository": {
@@ -28,6 +28,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "playwright": "^1.65.2",
     "tsx": "^4.23.15",

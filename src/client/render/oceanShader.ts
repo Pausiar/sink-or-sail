@@ -77,6 +77,25 @@ ${blocks.join('\n')}
 `;
 }
 
+/**
+ * Altura de la superficie en el punto de reposo plano p (x, z): mismo punto fijo de 3 iteraciones
+ * que waterHeightAt en waves.ts. Solo se usa con HEIGHT_OUTPUT (el fragment la evalúa por píxel).
+ */
+const HEIGHT_AT_GLSL = /* glsl */ `
+float gerstnerHeightAt(vec2 p, float t, float waveScale, float windDir) {
+  vec2 x0 = p;
+  vec3 disp;
+  vec4 dh;
+  vec2 dyd;
+  for (int i = 0; i < 3; i++) {
+    gerstnerSample(x0, t, waveScale, windDir, disp, dh, dyd);
+    x0 = p - disp.xz;
+  }
+  gerstnerSample(x0, t, waveScale, windDir, disp, dh, dyd);
+  return disp.y;
+}
+`;
+
 /** Vertex shader: inversión del desplazamiento (punto fijo de 3 iteraciones) y normal analítica. */
 export function buildOceanVertexShader(): string {
   return `
@@ -92,6 +111,13 @@ void main() {
   // Posición de la rejilla en mundo: es el punto donde queremos la superficie (x, z).
   vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
   vec2 p = wp.xz;
+#ifdef HEIGHT_OUTPUT
+  // Modo altura: la geometría queda en el plano de reposo (sin desplazar). El fragment calcula
+  // la altura exacta en cada píxel a partir de vWorldPos.xz, así no se interpola por triángulos.
+  vWorldPos = vec3(p.x, wp.y, p.y);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
+  return;
+#endif
   // Reposo x0 tal que x0 + D(x0) = p, igual que restPoint en waves.ts.
   vec2 x0 = p;
   vec3 disp;
@@ -127,11 +153,19 @@ vec3 skyAt(vec3 d) {
 /**
  * Fragment shader. Orden final: tonemapping, niebla FogExp2 (lineal, mismo color y densidad
  * que la escena), colorspace. Así el horizonte del agua coincide con el del cielo.
- * Con HEIGHT_OUTPUT escribe la altura de la superficie en r, sin niebla ni tonemapping.
+ * Con HEIGHT_OUTPUT escribe la altura exacta en r (evaluada en el píxel, no interpolada), sin niebla
+ * ni tonemapping.
  */
 export function buildOceanFragmentShader(): string {
   return /* glsl */ `
 precision highp float;
+#ifdef HEIGHT_OUTPUT
+uniform float uTime;
+uniform float uWaveScale;
+uniform float uWindDir;
+${buildWaveSampleGlsl()}
+${HEIGHT_AT_GLSL}
+#endif
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uSunVisibility;
@@ -152,7 +186,8 @@ void main() {
     discard;
   }
 #ifdef HEIGHT_OUTPUT
-  gl_FragColor = vec4(vWorldPos.y, 0.0, 0.0, 1.0);
+  // vWorldPos.xz es el punto de reposo plano del píxel; la altura se evalúa aquí, por píxel.
+  gl_FragColor = vec4(gerstnerHeightAt(vWorldPos.xz, uTime, uWaveScale, uWindDir), 0.0, 0.0, 1.0);
 #else
   vec3 N = normalize(vNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);

@@ -1,8 +1,12 @@
 # NOTAS
 
 ## Pendiente
+- M1.5 (storm): `HEIGHT_OUTPUT` calcula la altura por vértice y la interpola por triángulos de 2 m (anillo 0). Medido en tormenta a t=3,25 s: error máx. 0,127 m; en vértices 0,037 m, entre vértices 0,23 m. Con clear a t=0,25 s el error máx. es 0,029 m (pasa). Hace falta evaluar la altura por fragmento en el modo HEIGHT_OUTPUT (oceanShader.ts/ocean.ts, M1.2) antes del e2e de tormenta de M1.5.
 
 ## Decisiones
+- M1.5a: `sampleWaterGPU` interpola bilinealmente entre centros de píxel (256² sobre 64×64 m). Los puntos fuera de ±32 m lanzan RangeError. Escena en `main.ts`: cúpula de cielo sigue a la cámara; el cubo y el spinner visual se retiran (el spinner sigue en la sim).
+- M1.5a: el vuelo debugFly arranca activado (solo DEV o VITE_TEST) mientras no exista el barco; el HUD de ayuda se quita en el primer clic. `ocean.update` recibe el tiempo de la sim (`state.timeS`) y `windDir` 0 fijo hasta M3.
+- M1.5a: constantes de cámara movidas a `TUNING.camera`; `camera.ts` las reexporta con sus nombres anteriores (el test no cambia).
 - M0.1: `package.json` con `"type": "module"`. Scripts de §1.10 definidos; `purity`, `sim`, `check`, `e2e` apuntan a archivos que crean tareas posteriores.
 - M0.3: `EventBus.drain()` entrega los eventos a los `on(type)` al drenar (no al emitir) y devuelve la lista; `TICK_HZ` vive en `clock.ts` (no en `tuning.ts`) por indicación de la tarea. `hashState` omite claves `undefined`. `GamePhase` = lobby|playing|ended (elección simple, ampliar en su hito).
 - M0.4: `PlayerInputFrame` sigue la lista de PLAN.md §1.5 (moveX, moveZ, lookYawDelta, lookPitchDelta, jump, sprint, crouch, primary, secondary, interact, drop, throw, slot, anchorToggle, sailDelta, steerDelta), no la lista mínima de la tarea (moveY no existe; el plan usa moveZ). `InputSource` y `ScriptedInput` viven en `inputFrame.ts`. El ángulo del spinner se guarda en `SimulationState` (extiende `GameState` dentro de `simulation.ts`, sin tocar `state.ts`). Constantes en `src/shared/tuning.ts` (`TUNING.spinnerSpeedRadPerS`, `TUNING.gravityY`).

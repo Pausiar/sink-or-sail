@@ -47,7 +47,8 @@ void main() {
   float halo = pow(max(cosSun, 0.0), uHaloPower) * uHaloGain;
   col += uSunColor * (disk + halo) * uSunVisibility;
   gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
+  // Sin tone mapping: en three la niebla se aplica tras el tone mapping, así que el horizonte
+  // del cielo debe salir con el mismo valor que la niebla para no dejar línea dura.
   #include <colorspace_fragment>
 }
 `;

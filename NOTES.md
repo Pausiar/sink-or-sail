@@ -1,9 +1,10 @@
 # NOTAS
 
 ## Pendiente
-- M1.5 (storm): `HEIGHT_OUTPUT` calcula la altura por vértice y la interpola por triángulos de 2 m (anillo 0). Medido en tormenta a t=3,25 s: error máx. 0,127 m; en vértices 0,037 m, entre vértices 0,23 m. Con clear a t=0,25 s el error máx. es 0,029 m (pasa). Hace falta evaluar la altura por fragmento en el modo HEIGHT_OUTPUT (oceanShader.ts/ocean.ts, M1.2) antes del e2e de tormenta de M1.5.
+- RESUELTO (M1.5b-fix): `HEIGHT_OUTPUT` calculaba la altura por vértice e interpolaba por triángulos de 2 m (error máx. 0,127 m en tormenta). Ahora el fragment evalúa la altura exacta por píxel. Medido con 64 puntos (semilla fija, ±30 m): clear y storm en t = 0, 3,7 y 11,2 s, error máx. 0,0045 m (storm) y 0,0006 m (clear), todo <= 0,05 m.
 
 ## Decisiones
+- M1.5b-fix: en `HEIGHT_OUTPUT` el vértice no se desplaza (queda en el plano de reposo, la cobertura es la misma rejilla) y el fragment usa `vWorldPos.xz` como punto de reposo, con el mismo punto fijo de 3 iteraciones que `waterHeightAt` y devuelve `disp.y`. El modo normal no cambió (captura idéntica píxel a píxel). `ocean.ts` no se tocó.
 - M1.5a: `sampleWaterGPU` interpola bilinealmente entre centros de píxel (256² sobre 64×64 m). Los puntos fuera de ±32 m lanzan RangeError. Escena en `main.ts`: cúpula de cielo sigue a la cámara; el cubo y el spinner visual se retiran (el spinner sigue en la sim).
 - M1.5a: el vuelo debugFly arranca activado (solo DEV o VITE_TEST) mientras no exista el barco; el HUD de ayuda se quita en el primer clic. `ocean.update` recibe el tiempo de la sim (`state.timeS`) y `windDir` 0 fijo hasta M3.
 - M1.5a: constantes de cámara movidas a `TUNING.camera`; `camera.ts` las reexporta con sus nombres anteriores (el test no cambia).

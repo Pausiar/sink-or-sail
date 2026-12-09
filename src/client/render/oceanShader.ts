@@ -6,6 +6,8 @@ import { WAVES } from '../../shared/waves';
  * GLSL del océano, generado desde WAVES (src/shared/waves.ts).
  * El desplazamiento replica sampleWaves/restPoint de waves.ts: mismo chop = min(waveScale, 1),
  * misma fase, misma amplitud vertical y mismas 3 iteraciones de punto fijo para hallar el reposo.
+ * El vertex solo desplaza la altura; el fragment halla el reposo de cada píxel y calcula con él
+ * normal, jacobiano y espuma, así el resultado no depende de la resolución de cada anillo LOD.
  */
 
 /** Constantes de render del agua (no son números de diseño de juego). */
@@ -15,8 +17,11 @@ export const OCEAN_LOOK = {
   /** Cuánto se acerca el color de agua al somero con la visión rasante. */
   shallowTint: 0.35,
   /** Jacobiano horizontal: espuma entre estos dos valores (1 = plano, <1 = cresta comprimida). */
-  foamJacobianLo: 0.4,
+  foamJacobianLo: 0.3,
   foamJacobianHi: 0.6,
+  /** Ruido de valor sumado al jacobiano (amplitud y escala sobre el reposo, 1/m): rompe el borde plano. */
+  foamNoiseAmp: 0.15,
+  foamNoiseScale: 0.5,
   foamStrength: 0.8,
   /** Especular del sol (Blinn-Phong) y reflejo del disco solar en el cielo reflejado. */
   sunSpecPower: 600,
@@ -27,8 +32,6 @@ export const OCEAN_LOOK = {
 
 /** Uniforms compartidos por todos los anillos del océano. */
 export type OceanUniforms = Record<string, THREE.IUniform>;
-
-const WAVE_COUNT = WAVES.length;
 
 /** Literal GLSL con precisión suficiente y paréntesis para que los negativos sean seguros. */
 function lit(x: number): string {
@@ -78,25 +81,43 @@ ${blocks.join('\n')}
 }
 
 /**
- * Altura de la superficie en el punto de reposo plano p (x, z): mismo punto fijo de 3 iteraciones
- * que waterHeightAt en waves.ts. Solo se usa con HEIGHT_OUTPUT (el fragment la evalúa por píxel).
+ * Reposo x0 del punto plano p: mismo punto fijo de 3 iteraciones que restPoint (waves.ts).
+ * Devuelve x0 y deja disp, dh y dyd evaluados en x0. Lo usan el vertex (altura) y el fragment.
  */
-const HEIGHT_AT_GLSL = /* glsl */ `
-float gerstnerHeightAt(vec2 p, float t, float waveScale, float windDir) {
+const REST_GLSL = /* glsl */ `
+vec2 gerstnerRest(vec2 p, float t, float waveScale, float windDir,
+                  out vec3 disp, out vec4 dh, out vec2 dyd) {
   vec2 x0 = p;
-  vec3 disp;
-  vec4 dh;
-  vec2 dyd;
   for (int i = 0; i < 3; i++) {
     gerstnerSample(x0, t, waveScale, windDir, disp, dh, dyd);
     x0 = p - disp.xz;
   }
   gerstnerSample(x0, t, waveScale, windDir, disp, dh, dyd);
-  return disp.y;
+  return x0;
 }
 `;
 
-/** Vertex shader: inversión del desplazamiento (punto fijo de 3 iteraciones) y normal analítica. */
+/** Ruido de valor 2D (hash por celda) para modular la espuma. Solo render. */
+const NOISE_GLSL = /* glsl */ `
+float oceanHash(vec2 q) {
+  return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453);
+}
+float oceanValueNoise(vec2 q) {
+  vec2 i = floor(q);
+  vec2 f = fract(q);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = oceanHash(i);
+  float b = oceanHash(i + vec2(1.0, 0.0));
+  float c = oceanHash(i + vec2(0.0, 1.0));
+  float d = oceanHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+`;
+
+/**
+ * Vertex shader: solo desplaza la altura de cada vértice (la geometría da la silueta de las olas).
+ * El xz queda plano (la rejilla en mundo), y el fragment recalcula normal y espuma por píxel.
+ */
 export function buildOceanVertexShader(): string {
   return `
 precision highp float;
@@ -104,11 +125,9 @@ uniform float uTime;
 uniform float uWaveScale;
 uniform float uWindDir;
 varying vec3 vWorldPos;
-varying vec3 vNormal;
-varying float vJacobian;
 ${buildWaveSampleGlsl()}
+${REST_GLSL}
 void main() {
-  // Posición de la rejilla en mundo: es el punto donde queremos la superficie (x, z).
   vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
   vec2 p = wp.xz;
 #ifdef HEIGHT_OUTPUT
@@ -118,21 +137,11 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
   return;
 #endif
-  // Reposo x0 tal que x0 + D(x0) = p, igual que restPoint en waves.ts.
-  vec2 x0 = p;
   vec3 disp;
   vec4 dh;
   vec2 dyd;
-  for (int i = 0; i < 3; i++) {
-    gerstnerSample(x0, uTime, uWaveScale, uWindDir, disp, dh, dyd);
-    x0 = p - disp.xz;
-  }
-  gerstnerSample(x0, uTime, uWaveScale, uWindDir, disp, dh, dyd);
-  // Tangentes como en waterNormalAt: tx = d/dx0, tz = d/dz0; n = tz x tx.
-  vec3 tx = vec3(1.0 + dh.x, dyd.x, dh.y);
-  vec3 tz = vec3(dh.z, dyd.y, 1.0 + dh.w);
-  vNormal = normalize(cross(tz, tx));
-  vJacobian = (1.0 + dh.x) * (1.0 + dh.w) - dh.z * dh.y;
+  gerstnerRest(p, uTime, uWaveScale, uWindDir, disp, dh, dyd);
+  // xz de la superficie = p (la rejilla ya está en la posición final); y = altura de las olas.
   vWorldPos = vec3(p.x, wp.y + disp.y, p.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
 }
@@ -151,7 +160,8 @@ vec3 skyAt(vec3 d) {
 `;
 
 /**
- * Fragment shader. Orden final: tonemapping, niebla FogExp2 (lineal, mismo color y densidad
+ * Fragment shader. Por píxel: reposo x0 (3 iteraciones), normal analítica, jacobiano y espuma.
+ * Orden final: tonemapping, niebla FogExp2 (lineal, mismo color y densidad
  * que la escena), colorspace. Así el horizonte del agua coincide con el del cielo.
  * Con HEIGHT_OUTPUT escribe la altura exacta en r (evaluada en el píxel, no interpolada), sin niebla
  * ni tonemapping.
@@ -159,13 +169,12 @@ vec3 skyAt(vec3 d) {
 export function buildOceanFragmentShader(): string {
   return /* glsl */ `
 precision highp float;
-#ifdef HEIGHT_OUTPUT
 uniform float uTime;
 uniform float uWaveScale;
 uniform float uWindDir;
 ${buildWaveSampleGlsl()}
-${HEIGHT_AT_GLSL}
-#endif
+${REST_GLSL}
+${NOISE_GLSL}
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uSunVisibility;
@@ -178,18 +187,25 @@ uniform vec3 uZenithColor;
 uniform vec2 uHoleMin;
 uniform vec2 uHoleMax;
 varying vec3 vWorldPos;
-varying vec3 vNormal;
-varying float vJacobian;
 ${SKY_AT_GLSL}
 void main() {
   if (all(greaterThan(vWorldPos.xz, uHoleMin)) && all(lessThan(vWorldPos.xz, uHoleMax))) {
     discard;
   }
+  vec3 disp;
+  vec4 dh;
+  vec2 dyd;
 #ifdef HEIGHT_OUTPUT
   // vWorldPos.xz es el punto de reposo plano del píxel; la altura se evalúa aquí, por píxel.
-  gl_FragColor = vec4(gerstnerHeightAt(vWorldPos.xz, uTime, uWaveScale, uWindDir), 0.0, 0.0, 1.0);
+  gerstnerRest(vWorldPos.xz, uTime, uWaveScale, uWindDir, disp, dh, dyd);
+  gl_FragColor = vec4(disp.y, 0.0, 0.0, 1.0);
 #else
-  vec3 N = normalize(vNormal);
+  // Reposo x0 de este píxel y derivadas en x0 (como waterNormalAt en waves.ts).
+  vec2 x0 = gerstnerRest(vWorldPos.xz, uTime, uWaveScale, uWindDir, disp, dh, dyd);
+  // Tangentes: tx = d/dx0, tz = d/dz0; n = tz x tx (hacia arriba en reposo).
+  vec3 tx = vec3(1.0 + dh.x, dyd.x, dh.y);
+  vec3 tz = vec3(dh.z, dyd.y, 1.0 + dh.w);
+  vec3 N = normalize(cross(tz, tx));
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(dot(N, V), 0.0);
   // Fresnel de Schlick: más reflejo cuanto más rasante es la visión.
@@ -201,8 +217,10 @@ void main() {
   // Especular del sol (Blinn-Phong).
   vec3 H = normalize(uSunDir + V);
   col += uSunColor * uSunVisibility * pow(max(dot(N, H), 0.0), ${lit(OCEAN_LOOK.sunSpecPower)}) * ${lit(OCEAN_LOOK.sunSpecGain)};
-  // Espuma en crestas: jacobiano horizontal comprimido.
-  float foam = (1.0 - smoothstep(${lit(OCEAN_LOOK.foamJacobianLo)}, ${lit(OCEAN_LOOK.foamJacobianHi)}, vJacobian)) * ${lit(OCEAN_LOOK.foamStrength)};
+  // Espuma en crestas: jacobiano horizontal comprimido, con máscara continua y ruido en el reposo.
+  float J = (1.0 + dh.x) * (1.0 + dh.w) - dh.z * dh.y;
+  float jitter = (oceanValueNoise(x0 * ${lit(OCEAN_LOOK.foamNoiseScale)}) - 0.5) * ${lit(OCEAN_LOOK.foamNoiseAmp)};
+  float foam = (1.0 - smoothstep(${lit(OCEAN_LOOK.foamJacobianLo)}, ${lit(OCEAN_LOOK.foamJacobianHi)}, J + jitter)) * ${lit(OCEAN_LOOK.foamStrength)};
   col = mix(col, vec3(${lit(0.9)}, ${lit(0.94)}, ${lit(0.95)}), foam);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

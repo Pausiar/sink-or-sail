@@ -14,6 +14,8 @@ export interface OceanParams {
   zenithColor?: string;
   /** Visibilidad del sol (0 = oculto). Por defecto 1. */
   sunVisibility?: number;
+  /** Inversa de la matriz del barco (mundo a local del casco). Si existe, el océano no se pinta dentro del casco. */
+  hullInverse?: THREE.Matrix4 | null;
 }
 
 /** Constantes de malla (render, no números de diseño). */
@@ -85,6 +87,8 @@ export class Ocean {
     (u.uFogColor!.value as THREE.Color).set(params.fogColor);
     u.uFogDensity!.value = params.fogDensity;
     (u.uZenithColor!.value as THREE.Color).set(params.zenithColor ?? LOOK_PRESETS.clear.zenithColor);
+    u.uHullMaskOn!.value = params.hullInverse ? 1 : 0;
+    if (params.hullInverse) (u.uHullInverse!.value as THREE.Matrix4).copy(params.hullInverse);
 
     // Centro de cada anillo: su celda. El hueco del anillo i es el cuadrado completo del anillo i-1.
     for (let i = 0; i < this.rings.length; i++) {

@@ -1,6 +1,7 @@
 // Vista del barco (solo cliente): malla procedural generada desde SHIP_SHAPE (M2.5a).
 // El origen del grupo es la quilla de la sim. Coordenadas locales: x derecha, y arriba, z proa.
-// `update` solo copia posición y orientación; la interpolación entre ticks llega en M2.6.
+// `pushTick` guarda la pose de cada tick y `update(alpha)` la interpola (lerp y slerp) para dibujar.
+// El océano recibe la inversa de la matriz del barco (`worldToLocal`) para no pintarse dentro del casco.
 import * as THREE from 'three';
 import type { ShipPose } from '../../../sim/core/state';
 import {
@@ -15,9 +16,9 @@ import { createShipMaterials, disposeShipMaterials, type ShipMaterials } from '.
 /** Constantes de aspecto del barco. Son de render; el diseño (medidas, masa, agujeros) vive en TUNING y SHIP_SHAPE. */
 export const SHIP_LOOK = {
   /** Estaciones uniformes a lo largo de la eslora (se añaden las del brocal de la escotilla). */
-  stationCount: 48,
-  /** Muestras verticales de cada costado, de la quilla a la cubierta. */
-  sideSamples: 28,
+  stationCount: 64,
+  /** Muestras verticales de cada costado, de la quilla a la cubierta. Más muestras = las facetas se ajustan a la forma de SHAPE (sin cuñas de agua en la sentina). */
+  sideSamples: 40,
   /** Borda: altura sobre cubierta y grosor (m). */
   bulwarkHeightM: 0.7,
   bulwarkThicknessM: 0.12,
@@ -63,6 +64,9 @@ export const SHIP_LOOK = {
   /** Grosor de paredes y suelo de la bodega y de la caja de tablas (m). */
   holdWallThicknessM: 0.12,
   boxWallThicknessM: 0.05,
+  /** Suelo de la bodega: estaciones a lo largo de la eslora y separación de la piel del casco (m). */
+  floorStations: 16,
+  floorInsetM: 0.01,
   /** Segmentos radiales de los cilindros. */
   radialSegments: 12,
 } as const;
@@ -304,6 +308,33 @@ function addDeck(deck: MeshBuilder, coaming: MeshBuilder, zs: number[]): void {
   coaming.boxAt({ x: HATCH_HALF_W + t / 2, y, z: (HATCH_Z0 + HATCH_Z1) / 2 }, [t, h, zLen]);
 }
 
+/**
+ * Suelo de la bodega recortado a la piel del casco. La forma de SHAPE (ancho fijo) sobresale de un
+ * casco que se estrecha bajo la flotación; aquí cada estación se limita a la semi-manga de la piel
+ * en la cara inferior del suelo. Solo afecta a la vista (SHAPE no cambia).
+ */
+function addHoldFloor(b: MeshBuilder, floorY: number, thickness: number, halfW: number, zFrom: number, zTo: number): void {
+  const n = SHIP_LOOK.floorStations;
+  const yBottom = floorY - thickness;
+  const halfAt = (z: number): number =>
+    Math.max(0, Math.min(halfW, hullHalfWidthAt(yBottom, z) - SHIP_LOOK.floorInsetM));
+  for (let i = 0; i < n; i++) {
+    const z0 = zFrom + ((zTo - zFrom) * i) / n;
+    const z1 = zFrom + ((zTo - zFrom) * (i + 1)) / n;
+    const w0 = halfAt(z0);
+    const w1 = halfAt(z1);
+    b.quad({ x: -w0, y: floorY, z: z0 }, { x: w0, y: floorY, z: z0 }, { x: w1, y: floorY, z: z1 }, { x: -w1, y: floorY, z: z1 }, UP);
+    b.quad({ x: -w0, y: yBottom, z: z0 }, { x: -w1, y: yBottom, z: z1 }, { x: w1, y: yBottom, z: z1 }, { x: w0, y: yBottom, z: z0 }, { x: 0, y: -1, z: 0 });
+    b.quad({ x: w0, y: yBottom, z: z0 }, { x: w0, y: floorY, z: z0 }, { x: w1, y: floorY, z: z1 }, { x: w1, y: yBottom, z: z1 }, RIGHT);
+    b.quad({ x: -w0, y: yBottom, z: z0 }, { x: -w1, y: yBottom, z: z1 }, { x: -w1, y: floorY, z: z1 }, { x: -w0, y: floorY, z: z0 }, LEFT);
+  }
+  // Extremos (popa y proa del suelo), dentro de los mamparos.
+  const w00 = halfAt(zFrom);
+  const w11 = halfAt(zTo);
+  b.quad({ x: -w00, y: yBottom, z: zFrom }, { x: w00, y: yBottom, z: zFrom }, { x: w00, y: floorY, z: zFrom }, { x: -w00, y: floorY, z: zFrom }, STERN);
+  b.quad({ x: -w11, y: yBottom, z: zTo }, { x: -w11, y: floorY, z: zTo }, { x: w11, y: floorY, z: zTo }, { x: w11, y: yBottom, z: zTo }, { x: 0, y: 0, z: 1 });
+}
+
 /** Bodega cerrada: suelo, paredes, mamparos, cuadernas, escalera, banco y caja de tablas. */
 function addHold(b: MeshBuilder, tableBox: MeshBuilder): void {
   const { floorY, widthM, lengthM, centerZM, topY } = SHIP_SHAPE.hold;
@@ -316,7 +347,7 @@ function addHold(b: MeshBuilder, tableBox: MeshBuilder): void {
   // Las paredes arrancan en la flotación de diseño: por debajo el casco se estrecha (bajo el agua).
   const mt = SHIP_LOOK.boxWallThicknessM;
   const wallBottomY = SHIP_SHAPE.draftM;
-  b.box({ x: -hw, y: floorY - t, z: zc - hl }, { x: hw, y: floorY, z: zc + hl });
+  addHoldFloor(b, floorY, t, hw, zc - hl, zc + hl);
   b.box({ x: -hw, y: wallBottomY, z: zc - hl }, { x: -hw + t, y: topY, z: zc + hl });
   b.box({ x: hw - t, y: wallBottomY, z: zc - hl }, { x: hw, y: topY, z: zc + hl });
   b.box({ x: -hw, y: wallBottomY, z: zc - hl }, { x: hw, y: topY, z: zc - hl + mt });
@@ -375,6 +406,14 @@ export class ShipView {
   readonly group: THREE.Group;
   private readonly materials: ShipMaterials;
   private readonly geometries: THREE.BufferGeometry[] = [];
+  /** Pose del tick anterior y del actual (M2.6). */
+  private prevPose: ShipPose | null = null;
+  private currPose: ShipPose | null = null;
+  private readonly prevP = new THREE.Vector3();
+  private readonly currP = new THREE.Vector3();
+  private readonly prevQ = new THREE.Quaternion();
+  private readonly currQ = new THREE.Quaternion();
+  private readonly inverse = new THREE.Matrix4();
 
   constructor(materials?: ShipMaterials) {
     this.materials = materials ?? createShipMaterials();
@@ -407,15 +446,14 @@ export class ShipView {
     this.group.add(mirrorMesh);
     this.geometries.push(mirrorMesh.geometry);
 
-    // Imbornales: discos oscuros en el suelo de la bodega.
+    // Imbornales: discos oscuros en el suelo de la bodega, entrados hacia dentro si caen fuera de la piel.
     for (const s of SHIP_SHAPE.scuppers) {
-      const geo = new THREE.CylinderGeometry(
-        SHIP_LOOK.scupperRadiusM,
-        SHIP_LOOK.scupperRadiusM,
-        SHIP_LOOK.scupperDepthM,
-        SHIP_LOOK.radialSegments,
-      );
-      this.addMesh(geo, m.dark, { x: s.x, y: SHIP_SHAPE.hold.floorY + SHIP_LOOK.scupperDepthM / 2, z: s.z });
+      const r = SHIP_LOOK.scupperRadiusM;
+      const room = hullHalfWidthAt(SHIP_SHAPE.hold.floorY, s.z) - r - SHIP_LOOK.floorInsetM;
+      if (room <= 0) continue;
+      const x = Math.sign(s.x) * Math.min(Math.abs(s.x), room);
+      const geo = new THREE.CylinderGeometry(r, r, SHIP_LOOK.scupperDepthM, SHIP_LOOK.radialSegments);
+      this.addMesh(geo, m.dark, { x, y: SHIP_SHAPE.hold.floorY + SHIP_LOOK.scupperDepthM / 2, z: s.z });
     }
 
     this.buildRig(m);
@@ -472,11 +510,37 @@ export class ShipView {
     this.geometries.push(geo);
   }
 
-  /** Copia la pose de la sim al grupo. `alpha` se reserva para la interpolación de M2.6. */
-  update(pose: ShipPose, alpha: number): void {
-    void alpha;
-    this.group.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
-    this.group.quaternion.set(pose.quat.x, pose.quat.y, pose.quat.z, pose.quat.w);
+  /**
+   * Registra la pose de un tick nuevo. Debe llamarse una vez por tick de sim (no por frame): un frame
+   * puede cubrir varios ticks y la interpolación necesita la pose del tick anterior, no la del frame previo.
+   */
+  pushTick(pose: ShipPose): void {
+    this.prevPose = this.currPose ?? pose;
+    this.currPose = pose;
+  }
+
+  /**
+   * Dibuja el barco entre la pose previa y la actual. `alpha` = acc/DT en [0, 1] (1 = pose actual).
+   * Posición en lerp y orientación en slerp de cuaterniones.
+   */
+  update(alpha: number): void {
+    const cur = this.currPose;
+    if (!cur) return;
+    const prev = this.prevPose ?? cur;
+    const a = Math.min(1, Math.max(0, alpha));
+    this.prevP.set(prev.pos.x, prev.pos.y, prev.pos.z);
+    this.currP.set(cur.pos.x, cur.pos.y, cur.pos.z);
+    this.group.position.lerpVectors(this.prevP, this.currP, a);
+    this.prevQ.set(prev.quat.x, prev.quat.y, prev.quat.z, prev.quat.w);
+    this.currQ.set(cur.quat.x, cur.quat.y, cur.quat.z, cur.quat.w);
+    this.group.quaternion.slerpQuaternions(this.prevQ, this.currQ, a);
+    this.group.updateMatrix();
+  }
+
+  /** Inversa de la matriz del grupo (mundo a local del casco), para la máscara del océano. Válida tras `update`. */
+  worldToLocal(): THREE.Matrix4 {
+    this.group.updateMatrix();
+    return this.inverse.copy(this.group.matrix).invert();
   }
 
   /** Libera geometrías, texturas y materiales. */

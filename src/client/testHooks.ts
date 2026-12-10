@@ -75,6 +75,8 @@ export interface WaterProbeContext {
   params(): OceanParams;
   /** Tiempo de la sim (s), el mismo que usa el render del océano. */
   timeS(): number;
+  /** Objetos que no deben aparecer en la lectura (el barco taparía el mar y falsearía la altura). */
+  readonly occluders?: readonly THREE.Object3D[];
 }
 
 /**
@@ -104,11 +106,14 @@ export function sampleWaterHeightsGPU(ctx: WaterProbeContext, points: readonly W
   cam.updateMatrixWorld();
 
   const skyWasVisible = ctx.sky.mesh.visible;
+  const occluders = ctx.occluders ?? [];
+  const occluderWasVisible = occluders.map((o) => o.visible);
   const buf = new Float32Array(n * n * 4);
   try {
     ctx.ocean.update(cam, ctx.timeS(), ctx.params());
     ctx.ocean.setHeightOutput(true);
     ctx.sky.mesh.visible = false;
+    for (const o of occluders) o.visible = false;
     ctx.renderer.setRenderTarget(rt);
     ctx.renderer.clear();
     ctx.renderer.render(ctx.scene, cam);
@@ -116,6 +121,7 @@ export function sampleWaterHeightsGPU(ctx: WaterProbeContext, points: readonly W
   } finally {
     ctx.renderer.setRenderTarget(null);
     ctx.sky.mesh.visible = skyWasVisible;
+    occluders.forEach((o, i) => (o.visible = occluderWasVisible[i]!));
     ctx.ocean.setHeightOutput(false);
     rt.dispose();
   }

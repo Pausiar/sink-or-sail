@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SKY_LOOK } from '../../shared/lookPresets';
+import { TUNING } from '../../shared/tuning';
 import { WAVES } from '../../shared/waves';
 
 /**
@@ -23,6 +24,8 @@ export const OCEAN_LOOK = {
   foamNoiseAmp: 0.15,
   foamNoiseScale: 0.5,
   foamStrength: 0.8,
+  /** Margen de la máscara del casco (m): cubre la cuña entre las facetas de la piel y la forma exacta. */
+  hullMaskMarginM: 0.01,
   /** Especular del sol (Blinn-Phong) y reflejo del disco solar en el cielo reflejado. */
   sunSpecPower: 600,
   sunSpecGain: 1.5,
@@ -96,6 +99,40 @@ vec2 gerstnerRest(vec2 p, float t, float waveScale, float windDir,
   return x0;
 }
 `;
+
+/**
+ * Máscara anti-agua: true si el punto del mundo está dentro del volumen del casco (la misma
+ * geometría que hullHalfWidthAt/keelHeightAt de shipShape.ts, con las constantes de TUNING.ship).
+ * El océano no se pinta ahí: el agua no entra en la bodega y el casco corta el agua en la línea
+ * de flotación. Una "tapa" de solo profundidad no sirve: desde dentro de la bodega el mar queda
+ * entre la cámara y cualquier tapa horizontal.
+ */
+function buildHullMaskGlsl(): string {
+  const S = TUNING.ship;
+  const halfLen = S.lengthM / 2;
+  const deckY = S.draftM + S.freeboardM;
+  return /* glsl */ `
+uniform mat4 uHullInverse;
+uniform float uHullMaskOn;
+bool insideHull(vec3 wp) {
+  vec3 l = (uHullInverse * vec4(wp, 1.0)).xyz;
+  if (abs(l.z) > ${lit(halfLen)}) return false;
+  float uz = clamp(l.z / ${lit(halfLen)}, -1.0, 1.0);
+  float keel = uz >= 0.0 ? ${lit(S.keelRiseBowM)} * uz * uz : ${lit(S.keelRiseSternM)} * uz * uz;
+  if (l.y < keel || l.y > ${lit(deckY)}) return false;
+  float az = clamp(abs(l.z) / ${lit(halfLen)}, 0.0, 1.0);
+  float hb = l.z >= 0.0
+    ? ${lit(S.maxHalfBeamM)} * sqrt(max(1.0 - pow(az, ${lit(S.bowTaperExp)}), 0.0))
+    : ${lit(S.maxHalfBeamM)} - (${lit(S.maxHalfBeamM)} - ${lit(S.sternHalfBeamM)}) * pow(az, ${lit(S.sternTaperExp)});
+  float w = hb;
+  if (l.y < ${lit(S.draftM)}) {
+    float t = clamp((l.y - keel) / (${lit(S.draftM)} - keel), 0.0, 1.0);
+    w = hb * pow(t, ${lit(S.sectionExp)});
+  }
+  return abs(l.x) <= w + ${lit(OCEAN_LOOK.hullMaskMarginM)};
+}
+`;
+}
 
 /** Ruido de valor 2D (hash por celda) para modular la espuma. Solo render. */
 const NOISE_GLSL = /* glsl */ `
@@ -188,10 +225,17 @@ uniform vec2 uHoleMin;
 uniform vec2 uHoleMax;
 varying vec3 vWorldPos;
 ${SKY_AT_GLSL}
+${buildHullMaskGlsl()}
 void main() {
   if (all(greaterThan(vWorldPos.xz, uHoleMin)) && all(lessThan(vWorldPos.xz, uHoleMax))) {
     discard;
   }
+#ifndef HEIGHT_OUTPUT
+  // Dentro del casco no hay mar (M2.5b). La altura de prueba (HEIGHT_OUTPUT) no lo aplica.
+  if (uHullMaskOn > 0.5 && insideHull(vWorldPos)) {
+    discard;
+  }
+#endif
   vec3 disp;
   vec4 dh;
   vec2 dyd;
@@ -253,5 +297,7 @@ export function createOceanUniforms(): OceanUniforms {
     uFogColor: { value: new THREE.Color('#b7d4ee') },
     uFogDensity: { value: 0.0009 },
     uZenithColor: { value: new THREE.Color('#2f67b0') },
+    uHullInverse: { value: new THREE.Matrix4() },
+    uHullMaskOn: { value: 0 },
   };
 }

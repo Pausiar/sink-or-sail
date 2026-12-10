@@ -29,11 +29,22 @@ const TAU = Math.PI * 2;
 const PITCH_LIMIT = (PITCH_LIMIT_DEG * Math.PI) / 180;
 
 export type CameraMode = 'game' | 'debugFly';
-export type CameraPresetName = 'ocean-low' | 'ocean-high';
+export type CameraPresetName = 'ocean-low' | 'ocean-high' | 'ship-side' | 'ship-deck' | 'ship-hold';
 
+/**
+ * Presets en coordenadas del mundo. En M2 el barco se queda en (x, z) = (0, 0) y solo cabecea
+ * y oscila con las olas (quilla ≈ -1,7 con agua en 0), así que los presets del barco son fijos.
+ * Cubierta en y ≈ 1,4; suelo de la bodega en y ≈ -0,5; borda de la bodega en y ≈ 1,4.
+ */
 export const CAMERA_PRESETS: Record<CameraPresetName, { position: Vec3; lookAt: Vec3 }> = {
   'ocean-low': { position: { x: 0, y: 3, z: 0 }, lookAt: { x: 0, y: 3, z: 1 } },
   'ocean-high': { position: { x: 0, y: 60, z: -80 }, lookAt: { x: 0, y: 0, z: 0 } },
+  // Lateral, a babor-estribor: 14 m del barco y 3 m sobre el agua.
+  'ship-side': { position: { x: 14, y: 3, z: 0 }, lookAt: { x: 0, y: 0.5, z: 0 } },
+  // Sobre la cubierta, desde popa, mirando a proa.
+  'ship-deck': { position: { x: 0, y: 3.5, z: -5.4 }, lookAt: { x: 0, y: 2.3, z: 8 } },
+  // Dentro de la bodega, junto a popa, mirando a proa.
+  'ship-hold': { position: { x: 0.9, y: 0.2, z: -3.8 }, lookAt: { x: -0.3, y: 0.1, z: 3 } },
 };
 
 /** Ejes de vuelo pulsados: forward/right/up en [-1, 1] y si va con Shift. */

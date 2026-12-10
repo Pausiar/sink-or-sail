@@ -6,6 +6,13 @@ export interface SimSnapshot {
   timeS: number;
   seed: number;
   phase: string;
+  /** Pose del barco (null antes de spawnShip). */
+  ship: {
+    pos: { x: number; y: number; z: number };
+    quat: { x: number; y: number; z: number; w: number };
+    linvel: { x: number; y: number; z: number };
+    angvel: { x: number; y: number; z: number };
+  } | null;
 }
 
 /** Espera a que `window.__game.ready` sea true (máximo 20 s). */

@@ -3,6 +3,7 @@ import { Simulation } from '../sim/simulation';
 import { DT } from '../sim/core/clock';
 import type { PlayerInputFrame } from '../sim/players/inputFrame';
 import { type LookName, LOOK_PRESETS, presetSunDirection } from '../shared/lookPresets';
+import { TUNING } from '../shared/tuning';
 import type { PlayerId } from '../shared/types';
 import { WAVE_SCALE, waterHeightAt } from '../shared/waves';
 import { CameraRig, isDebugFlyAllowed } from './render/camera';
@@ -10,6 +11,7 @@ import { applyLookPreset, createRenderer } from './render/renderer';
 import { createSceneLights } from './render/lighting';
 import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
+import { ShipView } from './render/views/shipView';
 import { PointerLockInput } from './input/pointerLock';
 import {
   type PerfSample,
@@ -24,8 +26,6 @@ const MAX_STEPS_PER_FRAME = 5;
 const MAX_FRAME_DELTA_S = 0.25;
 /** Lejano de la cámara (m): el mar debe verse hasta el horizonte. */
 const CAMERA_FAR_M = 12000;
-/** Dirección del viento para el océano (rad). La sim de viento llega en M3; hasta entonces, fija. */
-const WIND_DIR_RAD = 0;
 /** Texto de ayuda que se oculta tras el primer clic. */
 const HUD_TEXT =
   'Click: capturar ratón · WASD mover · Q/E bajar/subir · Shift rápido · F1 alternar cámara';
@@ -49,10 +49,10 @@ applyLookPreset(currentLook, scene, lookObjects);
 const ocean = new Ocean();
 scene.add(ocean.mesh);
 
-// Cámara: arranca en la pose 'ocean-low'. El vuelo de depuración (F1) solo existe en DEV o VITE_TEST.
+// Cámara: arranca en la vista lateral del barco. El vuelo de depuración (F1) solo existe en DEV o VITE_TEST.
 const flyAllowed = isDebugFlyAllowed(import.meta.env);
 const rig = new CameraRig(camera, flyAllowed);
-rig.setPreset('ocean-low');
+rig.setPreset('ship-side');
 const input = flyAllowed
   ? new PointerLockInput(canvas, {
       onKeyPress: (code) => {
@@ -61,7 +61,7 @@ const input = flyAllowed
     })
   : null;
 if (flyAllowed) {
-  // Sin barco aún, el vuelo arranca activado para poder ver el mar.
+  // La cámara libre de depuración arranca activa (F1 la alterna).
   rig.toggleDebugFly();
   installHud(canvas);
 }
@@ -91,6 +91,14 @@ resize();
 // La semilla la elige el cliente (única excepción a "sin Math.random": solo para elegir semilla).
 const seed = 1 + Math.floor(Math.random() * (2 ** 31 - 2));
 const sim = await Simulation.create(seed);
+sim.setWeather(WAVE_SCALE.clear, TUNING.waves.startWindDirRad);
+sim.spawnShip({ keelYM: -TUNING.ship.draftM });
+const shipView = new ShipView();
+scene.add(shipView.group);
+{
+  const pose = sim.getState().ship;
+  if (pose) shipView.pushTick(pose);
+}
 
 let acc = 0;
 let paused = false;
@@ -102,9 +110,11 @@ function noInputs(): Map<PlayerId, PlayerInputFrame> {
   return new Map();
 }
 
-/** Avanza un tick de sim. */
+/** Avanza un tick de sim y guarda la pose del barco para la interpolación del render. */
 function stepOnce(): void {
   sim.step(noInputs());
+  const pose = sim.getState().ship;
+  if (pose) shipView.pushTick(pose);
 }
 
 /** Avanza n ticks y mide el tiempo de sim. */
@@ -114,26 +124,32 @@ function stepTicks(n: number): void {
   perf.simMs = performance.now() - t0;
 }
 
-/** Parámetros del océano para el look actual. El tiempo del agua sale de la sim, no del reloj de pared. */
+/**
+ * Parámetros del océano. Olas y viento salen de la sim (la misma física que el barco flota);
+ * el look solo cambia color, cielo y niebla. El tiempo del agua es el de la sim, no el reloj de pared.
+ */
 function oceanParams(): OceanParams {
   const p = LOOK_PRESETS[currentLook];
+  const st = sim.getState();
   return {
-    waveScale: WAVE_SCALE[currentLook],
-    windDir: WIND_DIR_RAD,
+    waveScale: st.waveScale,
+    windDir: st.windDir,
     sunDir: presetSunDirection(p),
     sunColor: p.sunColor,
     fogColor: p.fogColor,
     fogDensity: p.fogDensity,
     zenithColor: p.zenithColor,
     sunVisibility: p.sunVisibility,
+    hullInverse: st.ship ? shipView.worldToLocal() : null,
   };
 }
 
-/** Dibuja el cielo, el océano y la escena. */
-function render(): void {
+/** Dibuja el cielo, el océano y la escena. `alpha` = fracción del tick entre la pose previa y la actual del barco. */
+function render(alpha: number): void {
   const t0 = performance.now();
   // La cúpula de cielo sigue a la cámara para que nunca quede atrás del radio de la cúpula.
   sky.mesh.position.copy(camera.position);
+  shipView.update(alpha);
   ocean.update(camera, sim.getState().timeS, oceanParams());
   renderer.render(scene, camera);
   perf.renderMs = performance.now() - t0;
@@ -149,6 +165,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     sky,
     params: oceanParams,
     timeS: () => sim.getState().timeS,
+    occluders: [shipView.group],
   };
   installTestHooks({
     get ready() {
@@ -166,7 +183,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     step(n: number) {
       stepTicks(n);
       acc = 0;
-      render();
+      // Tras step se dibuja la pose actual (alpha 1), no la interpolada.
+      render(1);
     },
     state() {
       return JSON.parse(JSON.stringify(sim.getState()));
@@ -185,6 +203,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     look(name) {
       currentLook = name;
+      // El look también fija las olas de la sim (calma, nublado, tormenta): océano y barco usan la misma altura.
+      sim.setWeather(WAVE_SCALE[name], sim.getState().windDir);
       applyLookPreset(name, scene, lookObjects);
     },
     waterHeightCPU(x, z) {
@@ -198,7 +218,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
 }
 
 // Primer frame dibujado antes de arrancar el bucle: a partir de aquí `ready` es true.
-render();
+render(1);
 ready = true;
 
 let lastNow: number | null = null;
@@ -229,6 +249,6 @@ function frame(now: number): void {
     perf.simMs = performance.now() - t0;
   }
 
-  render();
+  render(Math.min(1, acc / DT));
 }
 requestAnimationFrame(frame);

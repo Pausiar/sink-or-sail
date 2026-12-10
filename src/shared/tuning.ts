@@ -29,6 +29,8 @@ export const TUNING = {
     steepnessTotal: 0.8,
     /** Gravedad para la velocidad de fase de aguas profundas (m/s^2). */
     gravityMs2: 9.81,
+    /** Dirección inicial del viento base de las olas (rad, sobre (x, z)). La fija la sim; el viento real llega en M3. */
+    startWindDirRad: 0.3,
     /** Multiplicador de amplitud por meteorología: calma 0,25 m, normal 0,55 m, tormenta 1,55 m en la ola mayor. */
     waveScale: {
       clear: 0.25 / 0.55,

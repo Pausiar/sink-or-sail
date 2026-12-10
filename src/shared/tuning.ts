@@ -423,4 +423,36 @@ export const TUNING = {
     /** Escollera: muro de 2 × halfLengthM en Z, a offsetXM al este del puerto (m). */
     breakwater: { offsetXM: 50, halfLengthM: 60, halfThicknessM: 3, topYM: 2, bottomYM: -4 },
   },
+  /** Daño por choque del casco (PLAN.md §2.4, M6.1). Lo usa src/sim/ship/hull.ts. */
+  hull: {
+    /** Estructura inicial y máxima (PLAN.md §2.4: 100 puntos). */
+    structureMax: 100,
+    /** Umbrales de velocidad normal de impacto v_n (m/s): < smallMin rozamiento; ≥ largeMin grande + pequeño. */
+    smallMinMs: 1,
+    mediumMinMs: 2.5,
+    largeMinMs: 4.5,
+    /** Estructura que resta cada agujero (grande 12 + pequeño 2 = 14 del choque grande, §2.4). */
+    holeDamage: { small: 2, medium: 6, large: 12 },
+    /** Multiplicador de la estructura restada si no queda ranura libre (§2.4). */
+    noSlotDamageMult: 2,
+    /** Enfriamiento (s) entre eventos de daño del mismo par barco-objeto (§2.4). */
+    contactCooldownS: 0.8,
+  },
+  /** Inundación de la bodega (PLAN.md §2.4, M6.2). Lo usa src/sim/ship/flooding.ts. */
+  flood: {
+    /** Entrada de agua por agujero bajo flotación (L/s). */
+    inflowLs: { small: 5, medium: 13, large: 30 },
+    /** Fracción de la entrada que entra por una ranura sobre el agua (salpicaduras). */
+    aboveFraction: 0.2,
+    /** Multiplicador de la entrada en tormenta. */
+    stormMult: 1.5,
+    /** Velocidad (m/s) bajo la que el barco cuenta como quieto: sin entrada sobre flotación si no hay tormenta. */
+    stillSpeedMs: 0.5,
+    /** Umbrales de agua en la bodega (L): tobillos, cintura y alarma (§2.4). */
+    ankleL: 1500,
+    waistL: 3600,
+    alarmL: 4800,
+    /** Agua a la que empieza el hundimiento (L). */
+    sinkL: 6000,
+  },
 } as const;

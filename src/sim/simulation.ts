@@ -4,9 +4,12 @@ import { WAVE_SCALE } from '../shared/waves';
 import type { PlayerId } from '../shared/types';
 import { DT } from './core/clock';
 import { EntityIds } from './core/entityIds';
-import { EventBus } from './core/events';
+import { EventBus, type HullEvent } from './core/events';
 import { type GameState, createInitialState, hashState } from './core/state';
 import type { ShipContactEvent } from './core/events';
+import { applyShipContacts } from './ship/hull';
+import { stepFlooding } from './ship/flooding';
+import { Weather } from './world/weather';
 import { DeckWorld } from './physics/deckWorld';
 import { PhysicsWorld, initRapier } from './physics/physicsWorld';
 import { ShipBody, type ShipSpawnOptions } from './physics/shipBody';
@@ -21,7 +24,7 @@ import { generateWorld, type WorldSpec } from './world/worldGen';
 import { WorldColliders, shipMotion } from './world/worldPhysics';
 
 /** Evento que sale de la simulación por `drainEvents` (PLAN.md §1.4). */
-export type SimEvent = AnchorEvent | ShipContactEvent;
+export type SimEvent = AnchorEvent | ShipContactEvent | HullEvent;
 
 /** Cuaternión (x, y, z, w) de una rotación alrededor de +Y (rumbo). */
 function yawQuat(yawRad: number): { x: number; y: number; z: number; w: number } {
@@ -68,6 +71,13 @@ export class Simulation {
   private readonly bus = new EventBus<AnchorEvent>();
   /** Contactos del casco con el mundo fijo (PLAN.md M5.3). Sin daño todavía. */
   private readonly contactBus = new EventBus<ShipContactEvent>();
+  /** Daño del casco por choque: colisión, agujeros y estructura (PLAN.md M6.1). */
+  private readonly hullBus = new EventBus<HullEvent>();
+  /**
+   * Calendario de tormentas para la inundación (M6.2). Es el mismo que el de `ShipSystem` (misma semilla y
+   * stream); se guarda aquí porque `ShipSystem` no expone sus tormentas.
+   */
+  private readonly stormCalendar: Weather;
   private readonly shipSystem: ShipSystem;
   /** Mundo de la semilla (islas, rocas, puerto) y sus colisores Rapier (PLAN.md M5.3). */
   private readonly worldSpec: WorldSpec;
@@ -83,6 +93,7 @@ export class Simulation {
 
   private constructor(seed: number) {
     this.shipSystem = new ShipSystem(seed, this.bus);
+    this.stormCalendar = Weather.create(seed, { courseToPortRad: TUNING.weather.courseToPortRad });
     this.state = {
       ...createInitialState(seed),
       spinAngle: 0,
@@ -207,10 +218,29 @@ export class Simulation {
     const preStep = this.ship ? shipMotion(this.ship.body) : null;
     this.physics.step();
     if (this.ship && preStep) {
-      for (const c of this.worldColliders.collectShipContacts(preStep)) {
+      const contacts = this.worldColliders.collectShipContacts(preStep);
+      for (const c of contacts) {
         this.contactBus.emit({ type: 'ShipContact', ...c });
       }
       this.state.ship = this.ship.pose();
+      // Daño por choque (M6.1): agujeros y estructura, con la pose ya integrada en este tick.
+      for (const e of applyShipContacts(this.state.hull, contacts, this.state.ship, this.state.timeS)) {
+        this.hullBus.emit(e);
+      }
+    }
+    // Inundación (M6.2): la entrada de agua usa la altura real del mar en cada ranura. La masa del agua
+    // se aplica desde el siguiente paso físico.
+    if (this.ship && this.state.ship) {
+      const storm = this.stormCalendar.stormAt(this.state.timeS) !== null;
+      const flood = stepFlooding(
+        this.state.hull,
+        this.state.ship,
+        (x, z) => waterHeightWorld(env, x, z),
+        storm,
+        this.state.timeS,
+        DT,
+      );
+      if (flood.changed) this.ship.setExtraMassKg(flood.massKg);
     }
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
     // Jugadores a pie: la gravedad local sale de la orientación del barco ya integrada en este tick.
@@ -235,7 +265,7 @@ export class Simulation {
    * barco/ancla y después los de contacto; cada grupo en orden de emisión.
    */
   drainEvents(): SimEvent[] {
-    return [...this.bus.drain(), ...this.contactBus.drain()];
+    return [...this.bus.drain(), ...this.contactBus.drain(), ...this.hullBus.drain()];
   }
 
   /** Estado actual (referencia viva, no una copia). */

@@ -94,6 +94,7 @@ export class WorldColliders {
       const point = contactPoint(world, f.handle1, f.handle2) ?? pre.com;
       const v = velocityAtPointOf(pre, point);
       out.push({
+        objectHandle: otherHandle,
         colliderKind: kind,
         point: { x: point.x, y: point.y, z: point.z },
         normal,

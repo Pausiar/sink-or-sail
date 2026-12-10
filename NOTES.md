@@ -255,3 +255,19 @@
 - Prueba: `tests/e2e/world.spec.ts` (3 posiciones con `?seed=1`): draw calls ≤ 250; la brújula existe; el marcador del puerto está a ±2° del rumbo real (absoluto y relativo); junto a isla a 150 m aparece un marcador a 150 ± 3 m.
 - Punto abierto: la cuenta de vértices del LOD depende de `(gridN − 1) % (lodGridN − 1) = 0`; si cambia `islands.gridN` el constructor de la malla lanza error (intencionado).
 - Punto abierto: `debugHud.ts` tiene su propia copia de la fórmula del viento; no se tocó (fuera del encargo). `compass.ts` exporta `windFromDeg` con la misma expresión y el test la fija.
+
+## M6.1 y M6.2 (agujeros por choque e inundación)
+- Decisión: `src/sim/ship/hull.ts` (`applyShipContacts`). v_n = −`relVelNormal` (negativa = se acerca). Tabla de §2.4 en `TUNING.hull`. Un golpe ≥ 4,5 m/s abre grande + pequeño; daño de estructura por agujero: pequeño 2, mediano 6, grande 12 (grande + pequeño = 14, como §2.4). Sin ranura libre, el agujero que no cabe resta el doble.
+- Decisión: enfriamiento por par barco-objeto = `objectHandle` del colisor fijo. Para tenerlo hubo que añadir `objectHandle` a `ShipContactData` (`events.ts`) y una línea en `worldPhysics.ts` (`collectShipContacts`). Fuera de la lista de archivos de la tarea, mínimo e imprescindible.
+- Decisión: `ShipCollided` se emite solo para golpes con daño (v_n ≥ 1 y fuera de enfriamiento). El rozamiento sigue siendo solo `ShipContact`.
+- Decisión: la tormenta sale de un `Weather` propio de `Simulation` con la misma semilla (mismo stream, mismo calendario que `ShipSystem`), porque `ShipSystem` no expone sus tormentas. No se tocó `shipSystem.ts`.
+- Decisión: el estado del casco es `GameState.hull` (`HullState`: estructura, agujeros, enfriamientos, agua, `sinking`, `sinkStartS`). La estructura se acota a 0; la derrota es M6.5.
+- Decisión: "bajo flotación" = altura real del agua en la ranura (mundo) por encima de la ranura. "Quieto" = |v| < `TUNING.flood.stillSpeedMs` (0,5 m/s, constante nueva). Entrada sobre el agua: 20 % de la tabla, 0 si quieto y sin tormenta.
+- Decisión: masa del agua = L × 1,025 kg/L × `floodMassFactor` (8), con `setExtraMassKg` solo cuando cambia el agua. El hundimiento a 6000 L solo marca `sinking`; los 6 s de la secuencia y la derrota son M6.5.
+- Decisión: `TUNING.hull` y `TUNING.flood` añadidos al final de `tuning.ts`, con `ankleL`, `waistL`, `alarmL` (umbrales de §2.4).
+- Medido (semilla 1, sonda con el barco a 3 m de una roca, impacto en el primer segundo): 0,8 m/s → v_n 0,81, sin daño; 2,0 → 1,96, 1 pequeño; 3,5 → 3,51, 1 mediano; 5,5 → 5,53, grande + pequeño (estructura 100 → 86). Contacto sostenido 3 s a 2 m/s contra la roca: 2 golpes con daño (cooldown 0,8 s), 102 eventos ShipContact.
+- Medido: 1 mediano bajo flotación 60 s → 780,000 L (±1 % = ±7,8 L). 3 medianos bajo flotación → 6000 L a los 153,85 s (2,564 min, −1,4 % frente a 2,6 min).
+- Medido: calado con y sin agua en pareja (dos sims idénticas en paralelo). Cuando la de prueba llega a 3000 L, la media de los 10 s siguientes da un hundimiento de 0,58 m respecto a la de referencia (la ventana termina en 3600 L porque el agua sigue entrando). La altura del casco con el oleaje `clear` oscila ±0,3 m, por eso el test compara medias. Con el factor 8, la estimación de Erratas (≈0,45 m para 3000 L) queda algo corta: el casco es estrecho bajo la flotación.
+- Desviación: el test de inundación con 780 L y 3 medianos inyecta los agujeros directamente en `getState().hull.holes` (en la ranura bajo flotación elegida), no por contacto. Los agujeros por contacto se prueban en `hull.test.ts`.
+- Defectos plantados (revertidos, ficheros idénticos a la copia): signo de v_n → 9 de 18 pruebas de `hull.test.ts` fallan. Signo de la comparación agua-ranura → 6 de 12 de `flooding.test.ts` fallan.
+- Pendiente (M6.3+): la mejora "Casco reforzado" (M11) no está implementada; la derrota por estructura 0 es M6.5.

@@ -1,4 +1,5 @@
 import type { PlayerId } from '../../shared/types';
+import { TUNING } from '../../shared/tuning';
 
 /** Fase de la partida. Se ampliará en hitos posteriores. */
 export type GamePhase = 'lobby' | 'playing' | 'ended';
@@ -52,6 +53,50 @@ export interface ShipPose {
   readonly angvel: { readonly x: number; readonly y: number; readonly z: number };
 }
 
+/** Tamaño de un agujero por choque (PLAN.md §2.4, M6.1). */
+export type HoleSize = 'small' | 'medium' | 'large';
+
+/** Agujero abierto en una ranura del casco (PLAN.md M6.1). */
+export interface HoleState {
+  /** Id de la ranura en `SHIP_SHAPE.holeSlots`. */
+  readonly slotId: number;
+  readonly size: HoleSize;
+}
+
+/** Enfriamiento de daño de un par barco-objeto: no hay daño hasta `untilS` (PLAN.md §2.4). */
+export interface ContactCooldown {
+  readonly objectHandle: number;
+  readonly untilS: number;
+}
+
+/** Estado del casco: estructura, agujeros, agua en la bodega e hundimiento (PLAN.md §2.4, M6.1 y M6.2). */
+export interface HullState {
+  /** Estructura (0..TUNING.hull.structureMax). Llegar a 0 es derrota (M6.5). */
+  structure: number;
+  /** Agujeros abiertos. El orden es el de apertura (determinista). */
+  holes: HoleState[];
+  /** Enfriamientos activos por objeto con el que choca el barco. */
+  cooldowns: ContactCooldown[];
+  /** Agua en la bodega (litros). */
+  floodL: number;
+  /** true desde que el agua llega a TUNING.flood.sinkL (la derrota por hundimiento es M6.5). */
+  sinking: boolean;
+  /** Tiempo de sim en que empezó el hundimiento, o null. */
+  sinkStartS: number | null;
+}
+
+/** Casco sin daño: estructura completa, sin agujeros ni agua. */
+export function createHullState(): HullState {
+  return {
+    structure: TUNING.hull.structureMax,
+    holes: [],
+    cooldowns: [],
+    floodL: 0,
+    sinking: false,
+    sinkStartS: null,
+  };
+}
+
 /**
  * Estado completo de la simulación. Campos opcionales hasta que llegue su hito
  * (`ship` es null hasta `Simulation.spawnShip()`, M2.2).
@@ -63,6 +108,8 @@ export interface GameState {
   phase: GamePhase;
   players: PlayerState[];
   ship: ShipPose | null;
+  /** Estructura, agujeros y agua del barco (M6.1, M6.2). */
+  hull: HullState;
 }
 
 /** Estado inicial determinista para una semilla. */
@@ -74,6 +121,7 @@ export function createInitialState(seed: number): GameState {
     phase: 'lobby',
     players: [],
     ship: null,
+    hull: createHullState(),
   };
 }
 

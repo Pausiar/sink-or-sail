@@ -9,6 +9,8 @@ export type ContactKind = 'rock' | 'island' | 'dock' | 'breakwater';
  * del barco en el punto proyectada sobre esa normal (m/s): negativa = se acerca al objeto.
  */
 export interface ShipContactData {
+  /** Handle Rapier del colisor fijo con el que choca el barco: identifica el par barco-objeto (M6.1). */
+  readonly objectHandle: number;
   readonly colliderKind: ContactKind;
   readonly point: { readonly x: number; readonly y: number; readonly z: number };
   readonly normal: { readonly x: number; readonly y: number; readonly z: number };
@@ -20,6 +22,37 @@ export interface ShipContactData {
 export interface ShipContactEvent extends EventBase, ShipContactData {
   readonly type: 'ShipContact';
 }
+
+/** Choque con daño: el barco supera el umbral de velocidad normal (PLAN.md M6.1). `vnMs` > 0 = velocidad de impacto. */
+export interface ShipCollidedEvent extends EventBase {
+  readonly type: 'ShipCollided';
+  readonly objectHandle: number;
+  readonly colliderKind: ContactKind;
+  readonly point: { readonly x: number; readonly y: number; readonly z: number };
+  readonly vnMs: number;
+}
+
+/** Se abre un agujero en una ranura del casco (PLAN.md M6.1). */
+export interface HoleOpenedEvent extends EventBase {
+  readonly type: 'HoleOpened';
+  readonly slotId: number;
+  readonly size: 'small' | 'medium' | 'large';
+  /** true si la ranura está bajo la línea de flotación de diseño. */
+  readonly belowWaterline: boolean;
+}
+
+/** Cambia la estructura del barco (PLAN.md M6.1). `delta` es el cambio real tras acotar a 0. */
+export interface StructureChangedEvent extends EventBase {
+  readonly type: 'StructureChanged';
+  readonly structure: number;
+  readonly delta: number;
+}
+
+/** Eventos de daño del casco (PLAN.md M6.1). */
+export type HullEvent = ShipCollidedEvent | HoleOpenedEvent | StructureChangedEvent;
+
+/** Evento sin `seq`, que asigna la cola al emitirlo. Distributivo: conserva los campos de cada tipo. */
+export type WithoutSeq<E> = E extends unknown ? Omit<E, 'seq'> : never;
 
 /** Callback que recibe un evento al drenar la cola. */
 export type EventHandler<E extends EventBase> = (event: E) => void;
@@ -35,7 +68,7 @@ export class EventBus<E extends EventBase = EventBase> {
   private nextSeq = 0;
 
   /** Encola un evento y le asigna el siguiente `seq`. */
-  emit(event: Omit<E, 'seq'>): void {
+  emit(event: WithoutSeq<E>): void {
     const full = { ...event, seq: this.nextSeq++ } as E;
     this.queue.push(full);
   }

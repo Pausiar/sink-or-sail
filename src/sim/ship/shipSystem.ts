@@ -50,6 +50,12 @@ export interface ShipControlsState {
   speedMs: number;
   /** Rumbo: ángulo de la proa en el plano (x, z), atan2(z, x). 0 = +X, PI/2 = +Z. */
   headingRad: number;
+  /** Ángulo del viento aparente respecto a proa (rad, + estribor). 0 con la vela arriada (M3.6). */
+  apparentWindAngleRad: number;
+  /** Velocidad del viento aparente (m/s) (M3.6). */
+  apparentWindSpeedMs: number;
+  /** Módulo de la fuerza horizontal de la vela (N), avance y escora (M3.6). */
+  sailForceN: number;
 }
 
 /** Proa en coordenadas locales del barco (eje z). */
@@ -72,6 +78,8 @@ export class ShipSystem {
   private rudder: RudderState = createRudderState();
   private readonly anchor: AnchorState = createAnchorState();
   private readonly bus: EventBus<AnchorEvent>;
+  /** Última salida de la vela (diagnóstico para el estado y la vista, M3.6). */
+  private lastSail = { awaRad: 0, awsMs: 0, forceN: 0 };
 
   constructor(seed: number, bus: EventBus<AnchorEvent>) {
     this.bus = bus;
@@ -134,6 +142,11 @@ export class ShipSystem {
       headingQuat: q,
       hoist: this.hoist,
     });
+    this.lastSail = {
+      awaRad: sail.diag.awaRad,
+      awsMs: sail.diag.awsMs,
+      forceN: Math.hypot(sail.force.x, sail.force.z),
+    };
     const anchor = computeAnchorForce(
       this.anchor,
       { x: ship.pos.x, z: ship.pos.z },
@@ -155,6 +168,9 @@ export class ShipSystem {
       anchor: { ...this.anchor },
       speedMs: Math.hypot(v.x, v.z),
       headingRad: Math.atan2(fwd.z, fwd.x),
+      apparentWindAngleRad: this.lastSail.awaRad,
+      apparentWindSpeedMs: this.lastSail.awsMs,
+      sailForceN: this.lastSail.forceN,
     };
   }
 }

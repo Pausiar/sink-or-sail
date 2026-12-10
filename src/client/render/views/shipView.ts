@@ -12,6 +12,8 @@ import {
   type ShipVec3,
 } from '../../../sim/ship/shipShape';
 import { createShipMaterials, disposeShipMaterials, type ShipMaterials } from '../materials';
+import type { ShipControlsState } from '../../../sim/ship/shipSystem';
+import { SailView } from './sailView';
 
 /** Constantes de aspecto del barco. Son de render; el diseño (medidas, masa, agujeros) vive en TUNING y SHIP_SHAPE. */
 export const SHIP_LOOK = {
@@ -22,16 +24,8 @@ export const SHIP_LOOK = {
   /** Borda: altura sobre cubierta y grosor (m). */
   bulwarkHeightM: 0.7,
   bulwarkThicknessM: 0.12,
-  /** Mástil: radio (m). */
+  /** Mástil: radio (m). La botavara y la vela están en sailView.ts (SAIL_LOOK). */
   mastRadiusM: 0.14,
-  /** Botavara: radio y longitud hacia popa desde el mástil (m); altura sobre cubierta (m). */
-  boomRadiusM: 0.09,
-  boomLengthM: 6,
-  boomHeightM: 1.4,
-  /** Vela recogida sobre la botavara: radio (m), longitud (m) y separación del mástil (m). */
-  furledRadiusM: 0.26,
-  furledLengthM: 3.2,
-  furledOffsetM: 0.2,
   /** Timón: grosor y profundidad de la pala (m); caña: longitud y grosor (m). */
   bladeThicknessM: 0.1,
   bladeDepthM: 0.55,
@@ -414,6 +408,10 @@ export class ShipView {
   private readonly prevQ = new THREE.Quaternion();
   private readonly currQ = new THREE.Quaternion();
   private readonly inverse = new THREE.Matrix4();
+  /** Controles de la sim del último tick (vela, viento aparente). La vela no se interpola. */
+  private controls: ShipControlsState | null = null;
+  /** Vela mayor (botavara incluida). Se crea en `buildRig`. */
+  private sail!: SailView;
 
   constructor(materials?: ShipMaterials) {
     this.materials = materials ?? createShipMaterials();
@@ -465,7 +463,7 @@ export class ShipView {
     });
   }
 
-  /** Mástil, botavara con la vela recogida y cabrestante. */
+  /** Mástil, vela (botavara y vela en sailView.ts) y cabrestante. */
   private buildRig(m: ShipMaterials): void {
     const mast = SHIP_SHAPE.mast;
     this.addCylinder(SHIP_LOOK.mastRadiusM, mast.heightM, m.deck, {
@@ -473,13 +471,8 @@ export class ShipView {
       y: DECK_Y + mast.heightM / 2,
       z: mast.base.z,
     });
-
-    const boomY = DECK_Y + SHIP_LOOK.boomHeightM;
-    const boomLen = SHIP_LOOK.boomLengthM;
-    this.addCylinder(SHIP_LOOK.boomRadiusM, boomLen, m.deck, { x: 0, y: boomY, z: mast.base.z - boomLen / 2 }, true);
-    const furledLen = SHIP_LOOK.furledLengthM;
-    const furledZ = mast.base.z - SHIP_LOOK.furledOffsetM - furledLen / 2;
-    this.addCylinder(SHIP_LOOK.furledRadiusM, furledLen, m.sail, { x: 0, y: boomY, z: furledZ }, true);
+    this.sail = new SailView(m);
+    this.group.add(this.sail.root);
 
     const cap = SHIP_SHAPE.capstan;
     const postH = cap.heightM;
@@ -514,18 +507,20 @@ export class ShipView {
    * Registra la pose de un tick nuevo. Debe llamarse una vez por tick de sim (no por frame): un frame
    * puede cubrir varios ticks y la interpolación necesita la pose del tick anterior, no la del frame previo.
    */
-  pushTick(pose: ShipPose): void {
+  pushTick(pose: ShipPose, controls: ShipControlsState): void {
     this.prevPose = this.currPose ?? pose;
     this.currPose = pose;
+    this.controls = controls;
   }
 
   /**
    * Dibuja el barco entre la pose previa y la actual. `alpha` = acc/DT en [0, 1] (1 = pose actual).
-   * Posición en lerp y orientación en slerp de cuaterniones.
+   * Posición en lerp y orientación en slerp de cuaterniones. `renderTimeS` es el reloj de render (solo gualdrapeo).
    */
-  update(alpha: number): void {
+  update(alpha: number, renderTimeS: number): void {
     const cur = this.currPose;
     if (!cur) return;
+    if (this.controls) this.sail.update(this.controls, renderTimeS);
     const prev = this.prevPose ?? cur;
     const a = Math.min(1, Math.max(0, alpha));
     this.prevP.set(prev.pos.x, prev.pos.y, prev.pos.z);
@@ -545,6 +540,7 @@ export class ShipView {
 
   /** Libera geometrías, texturas y materiales. */
   dispose(): void {
+    this.sail.dispose();
     for (const g of this.geometries) g.dispose();
     disposeShipMaterials(this.materials);
   }

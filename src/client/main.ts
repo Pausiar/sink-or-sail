@@ -113,10 +113,12 @@ const shipView = new ShipView();
 scene.add(shipView.group);
 {
   const pose = sim.getState().ship;
-  if (pose) shipView.pushTick(pose);
+  if (pose) shipView.pushTick(pose, sim.getState().controls);
 }
 
 let acc = 0;
+/** Reloj de render (s, del rAF): solo mueve el gualdrapeo de la vela. */
+let renderClockS = 0;
 let paused = false;
 let ready = false;
 let frames = 0;
@@ -126,7 +128,7 @@ const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0 };
 function stepOnce(): void {
   sim.step(new Map([[LOCAL_PLAYER_ID, debugBindings.sample(sim.getState().tick + 1)]]));
   const pose = sim.getState().ship;
-  if (pose) shipView.pushTick(pose);
+  if (pose) shipView.pushTick(pose, sim.getState().controls);
 }
 
 /** Avanza n ticks y mide el tiempo de sim. */
@@ -161,7 +163,7 @@ function render(alpha: number): void {
   const t0 = performance.now();
   // La cúpula de cielo sigue a la cámara para que nunca quede atrás del radio de la cúpula.
   sky.mesh.position.copy(camera.position);
-  shipView.update(alpha);
+  shipView.update(alpha, renderClockS);
   ocean.update(camera, sim.getState().timeS, oceanParams());
   debugHud?.update(sim.getState().controls);
   renderer.render(scene, camera);
@@ -240,6 +242,7 @@ ready = true;
 let lastNow: number | null = null;
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  renderClockS = now / 1000;
   const frameDelta = lastNow === null ? 0 : Math.min((now - lastNow) / 1000, MAX_FRAME_DELTA_S);
   lastNow = now;
 

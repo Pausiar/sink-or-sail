@@ -3,6 +3,8 @@
  * Construye con VITE_TEST=1, sirve `vite preview` en un puerto libre y guarda
  * captures/<hito>/<look>-<camera>.png (1280x720). Sale con código 1 si algo falla o si una
  * captura es de un solo color. El servidor se para siempre al terminar.
+ * `--milestone M3` (M3.6, vela) usa escenas de viento e izado en vez de la malla look × cámara:
+ * captures/M3/{beam-reach,head-to-wind,reefed,deck}.png.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -10,7 +12,7 @@ import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Page } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { CHROMIUM_ARGS, chromiumExecutable } from '../tests/e2e/helpers/launch';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,6 +23,27 @@ const SHOT_HEIGHT = 720;
 const STEP_TICKS = 30;
 const READY_TIMEOUT_MS = 30_000;
 const SERVER_TIMEOUT_MS = 30_000;
+/** Escenas de la vela (M3.6). Viento de 8 m/s, como la polar de §2.3. */
+const SAIL_WIND_MS = 8;
+const SAIL_TICKS = 240;
+/** Pulsaciones de R desde vela arriada: cada una sube un 25 % (TUNING.sail.hoistStep). */
+interface SailScene {
+  readonly name: string;
+  /** Hacia donde sopla el viento (rad, sobre (x, z)). El barco mira a +z; estribor es +x. */
+  readonly windDirRad: number;
+  readonly raisePresses: number;
+  readonly camera: 'ship-side' | 'ship-deck';
+}
+const SAIL_SCENES: readonly SailScene[] = [
+  // Viento de través desde estribor (sopla hacia -x), vela al 100 %.
+  { name: 'beam-reach', windDirRad: Math.PI, raisePresses: 4, camera: 'ship-side' },
+  // Viento de proa (sopla hacia -z, viene de +z), vela al 100 %: gualdrapea.
+  { name: 'head-to-wind', windDirRad: -Math.PI / 2, raisePresses: 4, camera: 'ship-side' },
+  // Vela izada a la mitad: el 40 % pedido no es alcanzable con pasos de 25 %.
+  { name: 'reefed', windDirRad: Math.PI, raisePresses: 2, camera: 'ship-side' },
+  // Cubierta, desde popa, con la vela al 100 %.
+  { name: 'deck', windDirRad: Math.PI, raisePresses: 4, camera: 'ship-deck' },
+];
 
 /** Lee `--milestone <id>` (p. ej. M1) de los argumentos. */
 function parseMilestone(argv: readonly string[]): string {
@@ -86,6 +109,85 @@ async function isSingleColor(probe: Page, file: string): Promise<boolean> {
   }, b64);
 }
 
+/** Registra errores de página y de consola en `failures`. */
+function watchPage(page: Page, failures: string[]): void {
+  page.on('pageerror', (e) => failures.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') failures.push(`console.error: ${m.text()}`);
+  });
+}
+
+/** Malla look × cámara de los hitos M1 y M2. */
+async function captureLookGrid(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+  const probe = await browser.newPage();
+  watchPage(page, failures);
+
+  await page.goto(baseUrl);
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, {
+    timeout: READY_TIMEOUT_MS,
+    polling: 100,
+  });
+
+  for (const look of LOOKS) {
+    for (const camera of CAMERAS) {
+      const name = `${look}-${camera}`;
+      await page.evaluate(
+        ([l, c, n]) => {
+          const g = window.__game;
+          if (!g) throw new Error('window.__game no existe');
+          g.pause();
+          g.look(l);
+          g.camera(c);
+          g.step(n);
+        },
+        [look, camera, STEP_TICKS] as const,
+      );
+      const file = resolve(outDir, `${name}.png`);
+      await page.screenshot({ path: file });
+      const single = await isSingleColor(probe, file);
+      console.log(`${name}: ${file}${single ? ' (UN SOLO COLOR)' : ''}`);
+      if (single) failures.push(`captura de un solo color: ${name}`);
+    }
+  }
+  await page.close();
+  await probe.close();
+}
+
+/** Escenas de la vela (M3.6). Cada escena carga la página de nuevo: vela arriada y sin viento previo. */
+async function captureSailScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  for (const scene of SAIL_SCENES) {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, {
+      timeout: READY_TIMEOUT_MS,
+      polling: 100,
+    });
+    await page.evaluate(
+      ([dir, speed, camera]) => {
+        const g = window.__game;
+        if (!g) throw new Error('window.__game no existe');
+        g.pause();
+        g.setWind(dir, speed);
+        g.camera(camera);
+      },
+      [scene.windDirRad, SAIL_WIND_MS, scene.camera] as const,
+    );
+    // Las teclas de izado se consumen una por tick de sim; el step siguiente las aplica todas.
+    for (let i = 0; i < scene.raisePresses; i++) await page.keyboard.press('KeyR');
+    await page.evaluate((n) => window.__game?.step(n), SAIL_TICKS);
+    const file = resolve(outDir, `${scene.name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    console.log(`${scene.name}: ${file}${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${scene.name}`);
+    await page.close();
+  }
+  await probe.close();
+}
+
 async function main(): Promise<void> {
   const milestone = parseMilestone(process.argv.slice(2));
   const outDir = resolve(ROOT, 'captures', milestone);
@@ -115,43 +217,11 @@ async function main(): Promise<void> {
     const baseUrl = `http://localhost:${port}/`;
     await waitHttp(baseUrl);
     mkdirSync(outDir, { recursive: true });
-
-    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
-    const probe = await browser.newPage();
-    page.on('pageerror', (e) => failures.push(`pageerror: ${e.message}`));
-    page.on('console', (m) => {
-      if (m.type() === 'error') failures.push(`console.error: ${m.text()}`);
-    });
-
-    await page.goto(baseUrl);
-    await page.waitForFunction(() => window.__game?.ready === true, undefined, {
-      timeout: READY_TIMEOUT_MS,
-      polling: 100,
-    });
-
-    for (const look of LOOKS) {
-      for (const camera of CAMERAS) {
-        const name = `${look}-${camera}`;
-        await page.evaluate(
-          ([l, c, n]) => {
-            const g = window.__game;
-            if (!g) throw new Error('window.__game no existe');
-            g.pause();
-            g.look(l);
-            g.camera(c);
-            g.step(n);
-          },
-          [look, camera, STEP_TICKS] as const,
-        );
-        const file = resolve(outDir, `${name}.png`);
-        await page.screenshot({ path: file });
-        const single = await isSingleColor(probe, file);
-        console.log(`${name}: ${file}${single ? ' (UN SOLO COLOR)' : ''}`);
-        if (single) failures.push(`captura de un solo color: ${name}`);
-      }
+    if (milestone === 'M3') {
+      await captureSailScenes(browser, baseUrl, outDir, failures);
+    } else {
+      await captureLookGrid(browser, baseUrl, outDir, failures);
     }
-    await page.close();
-    await probe.close();
   } finally {
     await browser.close();
     server.kill();
@@ -162,7 +232,7 @@ async function main(): Promise<void> {
     for (const f of failures) console.error('  ' + f);
     process.exitCode = 1;
   } else {
-    console.log(`\ncapture: ${LOOKS.length * CAMERAS.length} capturas en ${outDir}`);
+    console.log(`\ncapture: capturas en ${outDir}`);
   }
 }
 

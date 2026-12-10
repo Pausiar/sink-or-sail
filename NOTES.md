@@ -169,3 +169,19 @@
 - Limitación: la caña (1 m desde el poste) termina a unos 0,2 m del punto donde se planta el jugador. En primera persona se ve delante del ojo, pero el cuerpo del jugador la atraviesa (no se ve en primera persona).
 - Pendiente: la bodega solo recibe luz por la escotilla; la escalera se distingue mal en `captures/M4/hold.png`. Sin tocar la iluminación (afectaría a las capturas de M2).
 - Pendiente: `captures/M2/*` cambian en cada `npm run e2e` (la semilla sale de `Math.random` en `main.ts`); dos ejecuciones del mismo código no dan la misma imagen. Restaurar con `git checkout -- captures/M2`.
+
+## M5.1 y M5.2 (mundo por semilla e islas)
+- Decisión: `src/sim/world/worldGen.ts` genera un `WorldSpec` JSON puro desde el stream `world`. Cada intento toma una sub-semilla `Rng` del mismo stream; si el intento no cumple §2.1 (separaciones, ruta, arrecife, pasillo) se reintenta, hasta 500 veces.
+- Decisión: las 3 primeras islas de un orden aleatorio de tipos se colocan en la franja ±400 m junto a la recta salida-puerto (pasillo). Es una decisión de diseño para que el criterio de pasillo no dependa del azar (no medí cuántos reintentos daría sin ella).
+- Decisión: «ninguna isla/roca a < 250 m de la salida» se aplica al borde (centro − radio), y las islas además a ≥ 300 m del centro de salida y puerto. Las rocas no tocan islas (holgura 10 m) ni otras rocas.
+- Decisión: punto de desembarco = radio (r − 7,5 m) de la isla en la dirección del punto de la recta salida-puerto más cercano a su centro (mitad de la playa).
+- Decisión: spawns y botín dentro de 0,2–0,6 r del centro (tierra adentro), con ≥ 12 m del desembarco para los enemigos y ≥ 6 m entre puntos. Mediana: 1 cofre `chestSmall`; grande: 1 cofre `chestLarge`. Objetos sueltos: `loose`. Sin ids de objetos.
+- Decisión: el arrecife va en línea recta perpendicular a la recta a 300–450 m del puerto (sin jitter a lo largo), con hueco entre las rocas interiores de 64 m (≥ 60).
+- Decisión: la ruta usa A* de 8 vecinos en grilla de 20 m con obstáculos inflados 15 m, sin cortar esquinas. La holgura real se mide muestreando el polígono de ruta cada 2 m (no solo las celdas).
+- Decisión: `islands.ts` usa heightfield 65×65 columna-mayor (índice = ix·65 + iz). Rapier pide `nrows = ncols = 64` (celdas), no 65; con 65 el constructor da panic WASM. La interpolación de `sampleIslandHeight` replica la triangulación de Rapier (diagonal u+v=1), comprobada contra raycast en la prueba.
+- Decisión: fuera del cuadrado de la isla, el muestreo es analítico (fondo −4 m con rampa de 8 m). Dentro del cuadrado de la isla, la altura sale del array.
+- Medido, 200 semillas (1–200), intentos por semilla: 173 con 1 intento, 22 con 2, 4 con 3, 1 con 4. Ninguna falla.
+- Medido, 200 semillas: separación mínima entre centros 380,5 m; mínima distancia borde-salida de isla 253,4 m; de roca 250,9 m; mínimo 3 islas en el pasillo; hueco del arrecife 64,0 m; holgura mínima de ruta 15,01 m (corredor 30,0 m, al límite); longitud de ruta 4231–4496 m.
+- Desviación: la distancia salida-puerto es 4200–4243 m, no 4200–4240, porque §2.1 da ±U(0,600) en x y eso da hasta 4242,6 m. Se respeta U(0,600) y el test usa 4243.
+- Medido, isla de semilla 1: error máximo rayo Rapier vs muestreo 7,7e-5 m (200 puntos por isla, 14 islas, 0 fallos); altura central mínima 4,35 m; r+10 m = −4,00 m; cima máx. pequeña 5,70 m, mediana 9,99 m, grande 18,80 m (máximos de §2.1: 6, 12, 22).
+- Pendiente (M5.3): `createIslandCollider` existe pero no está integrado en `Simulation`.

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Weather } from '../../src/sim/world/weather';
 import { DT } from '../../src/sim/core/clock';
 import { wrapAngle } from '../../src/shared/math';
-import { WEATHER_TUNING } from '../../src/shared/tuningWeather';
+import { TUNING } from '../../src/shared/tuning';
 
 const DEG = Math.PI / 180;
 const TICKS_30_MIN = 108000;
@@ -41,7 +41,7 @@ describe('Weather (M3.1)', () => {
       maxDev = Math.max(maxDev, Math.abs(wrapAngle(w.wind().dirRad - start)));
     }
     expect(maxDev).toBeGreaterThan(5 * DEG);
-    expect(maxDev).toBeLessThanOrEqual(WEATHER_TUNING.wind.walkAmplitudeDeg * DEG + EPS);
+    expect(maxDev).toBeLessThanOrEqual(TUNING.weather.wind.walkAmplitudeDeg * DEG + EPS);
   });
 
   it('misma semilla produce la misma serie; semillas distintas, series distintas', () => {
@@ -67,7 +67,7 @@ describe('Weather (M3.1)', () => {
         // En t = 0 el paseo vale 0: wind().dirRad es la base.
         const fromRad = w.wind().dirRad + Math.PI;
         const d = Math.abs(wrapAngle(fromRad - course));
-        expect(d).toBeGreaterThanOrEqual(WEATHER_TUNING.wind.portNoGoDeg * DEG - EPS);
+        expect(d).toBeGreaterThanOrEqual(TUNING.weather.wind.portNoGoDeg * DEG - EPS);
       }
     }
   });
@@ -83,12 +83,12 @@ describe('Weather (M3.1)', () => {
       if (a.length === 2) withTwo++;
       else withOne++;
       for (const s of a) {
-        expect(s.startS).toBeGreaterThanOrEqual(WEATHER_TUNING.storms.startMinS);
-        expect(s.startS).toBeLessThanOrEqual(WEATHER_TUNING.storms.startMaxS);
-        expect(s.durationS).toBeGreaterThanOrEqual(WEATHER_TUNING.storms.durationMinS);
-        expect(s.durationS).toBeLessThanOrEqual(WEATHER_TUNING.storms.durationMaxS);
-        expect(s.windSpeed).toBeGreaterThanOrEqual(WEATHER_TUNING.storms.windSpeedMinMs);
-        expect(s.windSpeed).toBeLessThanOrEqual(WEATHER_TUNING.storms.windSpeedMaxMs);
+        expect(s.startS).toBeGreaterThanOrEqual(TUNING.weather.storms.startMinS);
+        expect(s.startS).toBeLessThanOrEqual(TUNING.weather.storms.startMaxS);
+        expect(s.durationS).toBeGreaterThanOrEqual(TUNING.weather.storms.durationMinS);
+        expect(s.durationS).toBeLessThanOrEqual(TUNING.weather.storms.durationMaxS);
+        expect(s.windSpeed).toBeGreaterThanOrEqual(TUNING.weather.storms.windSpeedMinMs);
+        expect(s.windSpeed).toBeLessThanOrEqual(TUNING.weather.storms.windSpeedMaxMs);
         expect(s.waveScale).toBe(2.8);
       }
       if (a.length === 2) {

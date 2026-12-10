@@ -9,6 +9,7 @@ import type { ShipPose } from '../core/state';
 import { SHIP_SHAPE, hullHalfWidthAt, keelHeightAt } from '../ship/shipShape';
 import { computeHydrodynamics, type Vec3 } from './buoyancy';
 import type { PhysicsWorld } from './physicsWorld';
+import type { ShipControlForces } from '../ship/shipSystem';
 
 /** Número de tramos longitudinales, cada uno con un colisor convexo (proa, centro, popa). */
 const HULL_SLABS = 3;
@@ -135,6 +136,16 @@ export class ShipBody {
       this.body.addForceAtPoint(toRapier(f.force), toRapier(f.point), true);
     }
     this.body.addTorque(toRapier(out.torque), true);
+  }
+
+  /**
+   * Aplica las fuerzas de vela, timón y ancla del tick. Debe llamarse después de applyHydrodynamics
+   * (que resetea fuerzas) y antes de physics.step().
+   */
+  applyControlForces(f: ShipControlForces): void {
+    this.body.addForceAtPoint(toRapier(f.sail.force), toRapier(f.sail.point), true);
+    this.body.addTorque(toRapier(f.torque), true);
+    this.body.addForce({ x: f.anchor.x, y: 0, z: f.anchor.z }, true);
   }
 
   /** Pose y velocidades actuales (en coordenadas del mundo). */

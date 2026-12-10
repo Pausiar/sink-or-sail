@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { Simulation } from '../sim/simulation';
 import { DT } from '../sim/core/clock';
-import type { PlayerInputFrame } from '../sim/players/inputFrame';
 import { type LookName, LOOK_PRESETS, presetSunDirection } from '../shared/lookPresets';
 import { TUNING } from '../shared/tuning';
 import type { PlayerId } from '../shared/types';
@@ -13,6 +12,8 @@ import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
 import { ShipView } from './render/views/shipView';
 import { PointerLockInput } from './input/pointerLock';
+import { DebugBindings } from './input/bindings';
+import { DebugHud } from './ui/debugHud';
 import {
   type PerfSample,
   installTestHooks,
@@ -49,6 +50,11 @@ applyLookPreset(currentLook, scene, lookObjects);
 const ocean = new Ocean();
 scene.add(ocean.mesh);
 
+/** Jugador local: el que maneja el barco con las teclas de depuración (M3.5). */
+const LOCAL_PLAYER_ID: PlayerId = 0;
+const NO_KEYS: ReadonlySet<string> = new Set();
+const debugBindings = new DebugBindings(() => input?.pressedKeys ?? NO_KEYS);
+
 // Cámara: arranca en la vista lateral del barco. El vuelo de depuración (F1) solo existe en DEV o VITE_TEST.
 const flyAllowed = isDebugFlyAllowed(import.meta.env);
 const rig = new CameraRig(camera, flyAllowed);
@@ -57,13 +63,16 @@ const input = flyAllowed
   ? new PointerLockInput(canvas, {
       onKeyPress: (code) => {
         if (code === 'F1') rig.toggleDebugFly();
+        debugBindings.onKeyPress(code);
       },
     })
   : null;
+let debugHud: DebugHud | null = null;
 if (flyAllowed) {
   // La cámara libre de depuración arranca activa (F1 la alterna).
   rig.toggleDebugFly();
   installHud(canvas);
+  debugHud = new DebugHud(document.body);
 }
 
 /** Texto de ayuda superpuesto; desaparece tras el primer clic sobre el canvas. */
@@ -93,6 +102,13 @@ const seed = 1 + Math.floor(Math.random() * (2 ** 31 - 2));
 const sim = await Simulation.create(seed);
 sim.setWeather(WAVE_SCALE.clear, TUNING.waves.startWindDirRad);
 sim.spawnShip({ keelYM: -TUNING.ship.draftM });
+sim.addPlayer({
+  id: LOCAL_PLAYER_ID,
+  entityId: sim.entityIds.create(),
+  inputSource: debugBindings,
+  cosmetics: [],
+  isLocal: true,
+});
 const shipView = new ShipView();
 scene.add(shipView.group);
 {
@@ -106,13 +122,9 @@ let ready = false;
 let frames = 0;
 const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0 };
 
-function noInputs(): Map<PlayerId, PlayerInputFrame> {
-  return new Map();
-}
-
-/** Avanza un tick de sim y guarda la pose del barco para la interpolación del render. */
+/** Avanza un tick de sim con la entrada del jugador local y guarda la pose del barco para la interpolación. */
 function stepOnce(): void {
-  sim.step(noInputs());
+  sim.step(new Map([[LOCAL_PLAYER_ID, debugBindings.sample(sim.getState().tick + 1)]]));
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose);
 }
@@ -151,6 +163,7 @@ function render(alpha: number): void {
   sky.mesh.position.copy(camera.position);
   shipView.update(alpha);
   ocean.update(camera, sim.getState().timeS, oceanParams());
+  debugHud?.update(sim.getState().controls);
   renderer.render(scene, camera);
   perf.renderMs = performance.now() - t0;
   frames += 1;
@@ -193,7 +206,10 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
       return sim.hash();
     },
     events() {
-      return [];
+      return sim.drainEvents();
+    },
+    setWind(dirRad: number, speed: number) {
+      sim.setWind(dirRad, speed);
     },
     perf() {
       return { ...perf };

@@ -1,10 +1,11 @@
 // Fuerza de la vela mayor (PLAN.md §2.3, M3.2). Función pura: sin Rapier ni reloj.
 // Ejes de mundo: x y z horizontales, y arriba. Ejes del barco: z = proa, x = estribor.
-// Convención del ángulo aparente: psi = ángulo entre la proa y la dirección de la que viene el viento aparente.
+// Convención: awaRad = ángulo del viento APARENTE respecto a la proa (solo diagnóstico, + estribor).
+// Cdrive usa el ángulo del viento VERDADERO (decisión de diseño, NOTES.md M3.5); la magnitud usa el aparente.
 // Signo: positivo si el viento aparente viene por estribor.
 
 import { clamp } from '../../shared/math';
-import { SAIL_TUNING, type PiecewiseTable } from '../../shared/tuningSail';
+import { TUNING, type PiecewiseTable } from '../../shared/tuning';
 import { rotateByQuat, type Quat, type Vec3 } from '../physics/buoyancy';
 import { SHIP_SHAPE } from './shipShape';
 
@@ -64,7 +65,7 @@ function interpTable(table: PiecewiseTable, x: number): number {
 /** Cdrive (0..1) para un ángulo del viento aparente respecto a proa (rad). Usa |ángulo| (simétrico). */
 export function cdriveAt(angleRad: number): number {
   const deg = (clamp(Math.abs(angleRad), 0, Math.PI) * 180) / Math.PI;
-  return interpTable(SAIL_TUNING.cdriveKnotsDeg, deg);
+  return interpTable(TUNING.sail.cdriveKnotsDeg, deg);
 }
 
 /**
@@ -74,8 +75,8 @@ export function cdriveAt(angleRad: number): number {
 export function polarSpeedTarget(twaRad: number, windSpeed: number): number {
   if (!(windSpeed > 0)) return 0;
   const deg = (clamp(Math.abs(twaRad), 0, Math.PI) * 180) / Math.PI;
-  const atRef = interpTable(SAIL_TUNING.polarKnotsDeg, deg);
-  return atRef * (windSpeed / SAIL_TUNING.polarReferenceWindMs);
+  const atRef = interpTable(TUNING.sail.polarKnotsDeg, deg);
+  return atRef * (windSpeed / TUNING.sail.polarReferenceWindMs);
 }
 
 /** Smoothstep de Hermite en [a, b]. */
@@ -94,9 +95,16 @@ function horizontalUnit(v: Vec3, fallback: Vec3): Vec3 {
 /** Centro vélico en coordenadas locales del barco: sobre el mástil, 5 m sobre la cubierta. */
 const CE_LOCAL: Vec3 = {
   x: SHIP_SHAPE.mast.base.x,
-  y: SHIP_SHAPE.deckY + SAIL_TUNING.centerHeightAboveDeckM,
+  y: SHIP_SHAPE.deckY + TUNING.sail.centerHeightAboveDeckM,
   z: SHIP_SHAPE.mast.base.z,
 };
+
+/** Ángulo entre la proa y la dirección de la que viene el viento verdadero (rad, ≥ 0). */
+function trueWindAngleRad(windVel: Vec3, twsMs: number, fwd: Vec3): number {
+  const fromX = -windVel.x / twsMs;
+  const fromZ = -windVel.z / twsMs;
+  return Math.acos(clamp(fromX * fwd.x + fromZ * fwd.z, -1, 1));
+}
 
 /** Fuerza de la vela mayor en mundo, con su punto de aplicación y diagnóstico. */
 export function computeSailForce(input: SailInput): SailOutput {
@@ -124,15 +132,18 @@ export function computeSailForce(input: SailInput): SailOutput {
   const sideComp = fromX * stb.x + fromZ * stb.z;
   const psi = Math.acos(cosPsi);
   const awaRad = sideComp < 0 ? -psi : psi;
-  const cdrive = cdriveAt(psi);
+  // Desviación de §2.3 (decisión de diseño, NOTES.md M3.5): Cdrive se indexa por el ÁNGULO DEL VIENTO VERDADERO
+  // (TWA, lo que ve el jugador en el HUD). El viento aparente solo da la magnitud de la fuerza.
+  const twsMs = Math.hypot(input.windVel.x, input.windVel.z);
+  const cdrive = twsMs > EPS_WIND_MS ? cdriveAt(trueWindAngleRad(input.windVel, twsMs, fwd)) : 0;
 
   // Cap suave: el empuje cae a 0 al acercarse a la velocidad máxima del barco.
   const shipSpeed = Math.hypot(input.shipVel.x, input.shipVel.z);
-  const cap = 1 - smoothstep(SAIL_TUNING.capStartFraction * SAIL_TUNING.maxSpeedMs, SAIL_TUNING.maxSpeedMs, shipSpeed);
+  const cap = 1 - smoothstep(TUNING.sail.capStartFraction * TUNING.sail.maxSpeedMs, TUNING.sail.maxSpeedMs, shipSpeed);
 
-  const drive = 0.5 * SAIL_TUNING.airDensityKgM3 * SAIL_TUNING.areaM2 * hoist * awsMs * awsMs * cdrive * cap;
+  const drive = 0.5 * TUNING.sail.airDensityKgM3 * TUNING.sail.areaM2 * hoist * awsMs * awsMs * cdrive * cap;
   // Escora: el viento empuja la vela a sotavento (opuesto al lado de donde viene el viento aparente).
-  const heel = -Math.sign(sideComp) * SAIL_TUNING.lateralFraction * drive;
+  const heel = -Math.sign(sideComp) * TUNING.sail.lateralFraction * drive;
 
   return {
     force: {

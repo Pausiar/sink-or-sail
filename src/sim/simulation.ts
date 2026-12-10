@@ -4,12 +4,15 @@ import { WAVE_SCALE } from '../shared/waves';
 import type { PlayerId } from '../shared/types';
 import { DT } from './core/clock';
 import { EntityIds } from './core/entityIds';
+import { EventBus } from './core/events';
 import { type GameState, createInitialState, hashState } from './core/state';
 import { PhysicsWorld, initRapier } from './physics/physicsWorld';
 import { ShipBody, type ShipSpawnOptions } from './physics/shipBody';
 import { waterHeightWorld } from './physics/waterQuery';
 import type { PlayerInputFrame } from './players/inputFrame';
 import type { PlayerSlot } from './players/playerSlot';
+import type { AnchorEvent } from './ship/anchor';
+import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 
 /** Estado de la simulación: el estado de juego más los campos de sistemas de prueba y la meteorología. */
 export interface SimulationState extends GameState {
@@ -19,6 +22,8 @@ export interface SimulationState extends GameState {
   waveScale: number;
   /** Dirección del viento base de las olas (rad, sobre (x, z)). */
   windDir: number;
+  /** Viento, vela, timón, ancla y navegación del barco (M3.5). */
+  controls: ShipControlsState;
 }
 
 /** Sistema de prueba: gira el ángulo del spinner a velocidad constante. */
@@ -30,12 +35,21 @@ function spinnerSystem(state: SimulationState, dt: number): void {
 export class Simulation {
   private readonly state: SimulationState;
   private readonly physics: PhysicsWorld;
+  private readonly bus = new EventBus<AnchorEvent>();
+  private readonly shipSystem: ShipSystem;
   private ship: ShipBody | null = null;
   private readonly slots = new Map<PlayerId, PlayerSlot>();
   readonly entityIds = new EntityIds();
 
   private constructor(seed: number) {
-    this.state = { ...createInitialState(seed), spinAngle: 0, waveScale: WAVE_SCALE.clear, windDir: 0 };
+    this.shipSystem = new ShipSystem(seed, this.bus);
+    this.state = {
+      ...createInitialState(seed),
+      spinAngle: 0,
+      waveScale: WAVE_SCALE.clear,
+      windDir: 0,
+      controls: this.shipSystem.snapshot(null),
+    };
     this.physics = new PhysicsWorld();
   }
 
@@ -44,6 +58,12 @@ export class Simulation {
     if (!(waveScale >= 0) || !Number.isFinite(windDir)) throw new Error('setWeather: valores no válidos');
     this.state.waveScale = waveScale;
     this.state.windDir = windDir;
+  }
+
+  /** Fija el viento del barco (solo pruebas): dirRad hacia donde sopla (rad, sobre (x, z)), speed en m/s. */
+  setWind(dirRad: number, speed: number): void {
+    this.shipSystem.setWind(dirRad, speed);
+    this.state.controls = this.shipSystem.snapshot(this.state.ship);
   }
 
   /** Añade carga en kg al barco (agua en bodega). Requiere que el barco exista. */
@@ -74,20 +94,32 @@ export class Simulation {
     }
     this.ship = ShipBody.create(this.physics, options);
     this.state.ship = this.ship.pose();
+    this.state.controls = this.shipSystem.snapshot(this.state.ship);
   }
 
-  /** Avanza un tick. `inputs` se recibe ya; los sistemas que la usan llegan en hitos posteriores. */
+  /**
+   * Avanza un tick. Orden (PLAN.md §1.3): viento, hidrostática (boyancia y arrastre), controles del barco
+   * (vela, timón, ancla), paso físico y publicación del estado.
+   */
   step(inputs: Map<PlayerId, PlayerInputFrame>): void {
-    void inputs;
     this.state.tick += 1;
     this.state.timeS = this.state.tick * DT;
     spinnerSystem(this.state, DT);
+    this.shipSystem.advanceWind(DT);
     if (this.ship) {
       const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
       this.ship.applyHydrodynamics((x, z) => waterHeightWorld(env, x, z));
+      const forces = this.shipSystem.step(DT, inputs.values(), this.ship.pose());
+      this.ship.applyControlForces(forces);
     }
     this.physics.step();
     if (this.ship) this.state.ship = this.ship.pose();
+    this.state.controls = this.shipSystem.snapshot(this.state.ship);
+  }
+
+  /** Eventos emitidos desde la última llamada (p. ej. AnchorDropped, ShipJolt). */
+  drainEvents(): AnchorEvent[] {
+    return this.bus.drain();
   }
 
   /** Estado actual (referencia viva, no una copia). */

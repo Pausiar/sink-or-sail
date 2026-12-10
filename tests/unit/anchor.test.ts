@@ -9,13 +9,14 @@ import {
   type AnchorEvent,
   type AnchorState,
 } from '../../src/sim/ship/anchor';
-import { ANCHOR_TUNING } from '../../src/shared/tuningAnchor';
 import { TUNING } from '../../src/shared/tuning';
 
 /** Empuje de viento de 11 m/s con vela al 100 % (½·ρ·A·v²·Cdrive, Cdrive = 1, PLAN.md §2.3). */
 const WIND_11_MS_FORCE_N = 0.5 * 1.225 * 42 * 11 * 11;
-/** Arrastre lineal simple del integrador de prueba (N·s/m). */
-const DRAG_NS_PER_M = TUNING.ship.dragLongNsPerM;
+/** Arrastre del integrador de prueba: mismo modelo que buoyancy.ts (k_lin·v + k_quad·v|v|, eje longitudinal). */
+const DRAG_LIN_NS_PER_M = TUNING.ship.dragLongNsPerM;
+const DRAG_QUAD_NS2_PER_M2 = TUNING.ship.dragLongQuad;
+const drag = (v: number): number => DRAG_LIN_NS_PER_M * v + DRAG_QUAD_NS2_PER_M2 * v * Math.abs(v);
 
 interface Body {
   x: number;
@@ -24,11 +25,11 @@ interface Body {
   vz: number;
 }
 
-/** Integrador 2D mínimo: masa 12 t, arrastre lineal y fuerza externa constante (viento). */
+/** Integrador 2D mínimo: masa 12 t, arrastre (lineal + cuadrático) y fuerza externa constante (viento). */
 function step(body: Body, windX: number, anchorF: { x: number; z: number }): void {
-  const m = ANCHOR_TUNING.shipMassKg;
-  const ax = (windX + anchorF.x - DRAG_NS_PER_M * body.vx) / m;
-  const az = (anchorF.z - DRAG_NS_PER_M * body.vz) / m;
+  const m = TUNING.anchor.shipMassKg;
+  const ax = (windX + anchorF.x - drag(body.vx)) / m;
+  const az = (anchorF.z - drag(body.vz)) / m;
   body.vx += ax * DT;
   body.vz += az * DT;
   body.x += body.vx * DT;
@@ -59,7 +60,7 @@ describe('ancla: máquina de estados', () => {
     expect(anchor.phase).toBe('up');
     anchorToggle(anchor);
     expect(anchor.phase).toBe('dropping');
-    const dropTicks = Math.round(ANCHOR_TUNING.dropTimeS / DT);
+    const dropTicks = Math.round(TUNING.anchor.dropTimeS / DT);
     for (let i = 0; i < dropTicks - 1; i++) tick(anchor, body, 0, bus);
     expect(anchor.phase).toBe('dropping');
     tick(anchor, body, 0, bus);
@@ -68,7 +69,7 @@ describe('ancla: máquina de estados', () => {
     expect(anchor.phase).toBe('raising');
     anchorToggle(anchor);
     expect(anchor.phase).toBe('raising');
-    const raiseTicks = Math.round(ANCHOR_TUNING.raiseTimeS / DT);
+    const raiseTicks = Math.round(TUNING.anchor.raiseTimeS / DT);
     for (let i = 0; i < raiseTicks; i++) tick(anchor, body, 0, bus);
     expect(anchor.phase).toBe('up');
   });
@@ -82,7 +83,7 @@ describe('ancla: máquina de estados', () => {
     });
     const body: Body = { x: 3, z: -2, vx: 0, vz: 0 };
     anchorToggle(anchor);
-    const dropTicks = Math.round(ANCHOR_TUNING.dropTimeS / DT);
+    const dropTicks = Math.round(TUNING.anchor.dropTimeS / DT);
     for (let i = 0; i < dropTicks; i++) tick(anchor, body, 0, bus);
     bus.drain();
     expect(seen).toHaveLength(1);
@@ -122,7 +123,7 @@ describe('ancla: física', () => {
     while (speed(body) >= 0.3 && t < 10) {
       const f = tick(anchor, body, 0, bus);
       fMax = Math.max(fMax, Math.hypot(f.x, f.z));
-      aMax = Math.max(aMax, Math.hypot(f.x, f.z) / ANCHOR_TUNING.shipMassKg);
+      aMax = Math.max(aMax, Math.hypot(f.x, f.z) / TUNING.anchor.shipMassKg);
       t += DT;
     }
     // Valores medidos en el test: se imprimen para la memoria de la tarea.
@@ -158,7 +159,7 @@ describe('ancla: física', () => {
     while (anchor.phase !== 'down') tick(anchor, body, WIND_11_MS_FORCE_N);
     for (let i = 0; i < 60 * 30; i++) tick(anchor, body, WIND_11_MS_FORCE_N);
     anchorToggle(anchor);
-    const raiseTicks = Math.round(ANCHOR_TUNING.raiseTimeS / DT);
+    const raiseTicks = Math.round(TUNING.anchor.raiseTimeS / DT);
     for (let i = 0; i < raiseTicks; i++) tick(anchor, body, WIND_11_MS_FORCE_N);
     expect(anchor.phase).toBe('up');
     const before = body.x;
@@ -175,10 +176,10 @@ describe('ancla: física', () => {
     const body: Body = { x: 0, z: 0, vx: 0, vz: 0 };
     anchorToggle(anchor);
     while (anchor.phase !== 'down') tick(anchor, body, 0, bus);
-    body.x = ANCHOR_TUNING.ropeLengthM + 500;
+    body.x = TUNING.anchor.ropeLengthM + 500;
     body.vx = 200;
     const f = computeAnchorForce(anchor, { x: body.x, z: body.z }, { x: body.vx, z: body.vz }, DT, bus);
-    expect(Math.hypot(f.x, f.z)).toBeLessThanOrEqual(ANCHOR_TUNING.maxForceN + 1e-6);
+    expect(Math.hypot(f.x, f.z)).toBeLessThanOrEqual(TUNING.anchor.maxForceN + 1e-6);
     expect(Math.hypot(f.x, f.z)).toBeGreaterThan(0);
     expect(f.x).toBeLessThan(0);
     const jolts = bus.drain().filter((e) => e.type === 'ShipJolt');

@@ -134,17 +134,20 @@ export function computeHydrodynamics(body: HydroBody, waterY: (x: number, z: num
   const vH = { x: body.linvel.x, y: 0, z: body.linvel.z };
   const vLong = vH.x * fwdH.x + vH.z * fwdH.z;
   const vLat = vH.x * rightH.x + vH.z * rightH.z;
+  // PLAN §1.7: F = −(k_lin·v + k_quad·v|v|) por eje (el término cuadrático frena la alta velocidad).
+  const fLong = TUNING.ship.dragLongNsPerM * vLong + TUNING.ship.dragLongQuad * vLong * Math.abs(vLong);
+  const fLat = TUNING.ship.dragLatNsPerM * vLat + TUNING.ship.dragLatQuad * vLat * Math.abs(vLat);
   const dragForce: Vec3 = {
-    x: -fracTotal * (TUNING.ship.dragLongNsPerM * vLong * fwdH.x + TUNING.ship.dragLatNsPerM * vLat * rightH.x),
+    x: -fracTotal * (fLong * fwdH.x + fLat * rightH.x),
     y: 0,
-    z: -fracTotal * (TUNING.ship.dragLongNsPerM * vLong * fwdH.z + TUNING.ship.dragLatNsPerM * vLat * rightH.z),
+    z: -fracTotal * (fLong * fwdH.z + fLat * rightH.z),
   };
   forces.push({ point: com, force: dragForce });
 
   // Arrastre angular: frena el giro (no gira como peonza en el agua).
   const torque: Vec3 = {
     x: -fracTotal * TUNING.ship.dragAngNmsPerRad * body.angvel.x,
-    y: -fracTotal * TUNING.ship.dragAngNmsPerRad * body.angvel.y,
+    y: -fracTotal * TUNING.ship.dragAngYawNmsPerRad * body.angvel.y,
     z: -fracTotal * TUNING.ship.dragAngNmsPerRad * body.angvel.z,
   };
 

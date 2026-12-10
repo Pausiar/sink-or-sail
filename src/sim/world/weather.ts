@@ -9,13 +9,13 @@
 
 import { RngStreams, type Rng } from '../core/rng';
 import { clamp, wrapAngle } from '../../shared/math';
-import { WEATHER_TUNING } from '../../shared/tuningWeather';
+import { TUNING } from '../../shared/tuning';
 
 const TAU = 2 * Math.PI;
 const DEG = Math.PI / 180;
 const STREAM_NAME = 'weather';
-const W = WEATHER_TUNING.wind;
-const S = WEATHER_TUNING.storms;
+const W = TUNING.weather.wind;
+const S = TUNING.weather.storms;
 const MAX_TURN_RATE_RAD_S = W.maxTurnRateDegPerS * DEG;
 
 /** Opciones de creación. courseToPortRad es el rumbo directo al puerto (mismo convenio que dirRad). */

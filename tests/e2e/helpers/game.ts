@@ -13,6 +13,15 @@ export interface SimSnapshot {
     linvel: { x: number; y: number; z: number };
     angvel: { x: number; y: number; z: number };
   } | null;
+  /** Viento, vela, timón, ancla y navegación (M3.5). */
+  controls?: {
+    wind: { dirRad: number; speed: number };
+    hoist: number;
+    rudderAngleRad: number;
+    anchor: { phase: string; anchored: boolean };
+    speedMs: number;
+    headingRad: number;
+  };
 }
 
 /** Espera a que `window.__game.ready` sea true (máximo 20 s). */

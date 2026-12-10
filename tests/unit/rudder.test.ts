@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '../../src/sim/core/clock';
 import { computeRudderTorque, createRudderState, RUDDER_MAX_ANGLE_RAD, stepRudder } from '../../src/sim/ship/rudder';
-import { RUDDER_TUNING } from '../../src/shared/tuningRudder';
+
 import { TUNING } from '../../src/shared/tuning';
 
 const DEG = Math.PI / 180;
@@ -12,9 +12,9 @@ const SPEED_MS = 4.5;
  * con el par del timón y la amortiguación angular de TUNING.ship (Iz = m·k²). Devuelve el
  * desplazamiento lateral al girar 180° en valor absoluto (= diámetro de giro táctico).
  */
-function simulateHalfTurn(longSpeed: number, command: number): number {
+function simulateHalfTurn(longSpeed: number, command: number, dampNmsPerRad: number = TUNING.ship.dragAngYawNmsPerRad): number {
   const iz = TUNING.ship.massEmptyKg * TUNING.ship.yawRadiusM * TUNING.ship.yawRadiusM;
-  const damp = TUNING.ship.dragAngNmsPerRad;
+  const damp = dampNmsPerRad;
   let rudder = createRudderState();
   let psi = 0; // rumbo (rad) desde +z hacia +x
   let omega = 0;
@@ -39,23 +39,23 @@ function simulateHalfTurn(longSpeed: number, command: number): number {
 describe('stepRudder', () => {
   it('la rueda respeta su velocidad máxima de giro', () => {
     const s = stepRudder(createRudderState(), 1, 0.1);
-    expect(Math.abs(s.angleRad)).toBeLessThanOrEqual(RUDDER_TUNING.wheelRateDegPerS * DEG * 0.1 + 1e-12);
+    expect(Math.abs(s.angleRad)).toBeLessThanOrEqual(TUNING.rudder.wheelRateDegPerS * DEG * 0.1 + 1e-12);
     expect(s.angleRad).toBeGreaterThan(0);
   });
 
   it('la rueda no pasa del límite de ±ángulo máximo', () => {
     let s = createRudderState();
     for (let i = 0; i < 600; i++) s = stepRudder(s, 1, DT);
-    expect(s.angleRad).toBeCloseTo(RUDDER_TUNING.maxAngleDeg * DEG, 12);
+    expect(s.angleRad).toBeCloseTo(TUNING.rudder.maxAngleDeg * DEG, 12);
     for (let i = 0; i < 600; i++) s = stepRudder(s, -1, DT);
-    expect(s.angleRad).toBeCloseTo(-RUDDER_TUNING.maxAngleDeg * DEG, 12);
+    expect(s.angleRad).toBeCloseTo(-TUNING.rudder.maxAngleDeg * DEG, 12);
     expect(Math.abs(s.angleRad)).toBeLessThanOrEqual(RUDDER_MAX_ANGLE_RAD + 1e-12);
   });
 
   it('comandos fuera de [-1, 1] se limitan y comandos no finitos cuentan como 0', () => {
     let s = createRudderState();
     for (let i = 0; i < 600; i++) s = stepRudder(s, 50, DT);
-    expect(s.angleRad).toBeCloseTo(RUDDER_TUNING.maxAngleDeg * DEG, 12);
+    expect(s.angleRad).toBeCloseTo(TUNING.rudder.maxAngleDeg * DEG, 12);
     const held = stepRudder(s, Number.NaN, DT);
     expect(Number.isFinite(held.angleRad)).toBe(true);
     expect(held.angleRad).toBe(s.angleRad);
@@ -63,7 +63,7 @@ describe('stepRudder', () => {
 
   it('con comando 0 la rueda mantiene su posición (sin centrado)', () => {
     const s = stepRudder(stepRudder(createRudderState(), 1, 0.2), 0, 1);
-    expect(s.angleRad).toBeCloseTo(0.2 * RUDDER_TUNING.wheelRateDegPerS * DEG, 12);
+    expect(s.angleRad).toBeCloseTo(0.2 * TUNING.rudder.wheelRateDegPerS * DEG, 12);
   });
 });
 
@@ -103,12 +103,17 @@ describe('computeRudderTorque', () => {
 });
 
 describe('diámetro de giro (modelo 2-D)', () => {
-  it('a 4,5 m/s y timón a tope el diámetro está entre 60 y 80 m', () => {
-    const diameterM = simulateHalfTurn(SPEED_MS, 1);
-    // Valor medido en M3.3: ver NOTES.md.
-    expect(Number.isFinite(diameterM)).toBe(true);
-    expect(diameterM).toBeGreaterThanOrEqual(60);
-    expect(diameterM).toBeLessThanOrEqual(80);
+  // Errata M3.5 (NOTES.md): el modelo 2-D ya no es la referencia del diámetro (la verdad es la sim completa,
+  // polarFull.test.ts). Se comprueba la escala: con timón a tope el diámetro es inversamente proporcional al
+  // arrastre angular de guiñada: al doblar el arrastre el diámetro crece (medido ×1,76, ~proporcional).
+  it('a timón a tope el diámetro 2-D crece con el arrastre de guiñada (escala ~proporcional)', () => {
+    const c: number = TUNING.ship.dragAngYawNmsPerRad;
+    const d1 = simulateHalfTurn(SPEED_MS, 1, c);
+    const d2 = simulateHalfTurn(SPEED_MS, 1, 2 * c);
+    expect(Number.isFinite(d1)).toBe(true);
+    expect(d1).toBeGreaterThan(0);
+    expect(d2 / d1).toBeGreaterThanOrEqual(1.5);
+    expect(d2 / d1).toBeLessThanOrEqual(2.1);
   });
 
   it('el giro a babor da el mismo diámetro que el de estribor', () => {

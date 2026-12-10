@@ -1,6 +1,6 @@
 import type { EventBase } from '../../shared/types';
 import type { EventBus } from '../core/events';
-import { ANCHOR_TUNING } from '../../shared/tuningAnchor';
+import { TUNING } from '../../shared/tuning';
 
 /** Fases del ancla. `raising` sigue tirando hasta llegar a `up`. */
 export type AnchorPhase = 'up' | 'dropping' | 'down' | 'raising';
@@ -80,7 +80,7 @@ export function computeAnchorForce(
   dt: number,
   bus?: EventBus<AnchorEvent>,
 ): AnchorVec {
-  const t = ANCHOR_TUNING;
+  const t = TUNING.anchor;
   state.timerS += dt;
 
   // Tolerancia: sumar 1/60 s muchas veces no da exactamente el tiempo de fase.

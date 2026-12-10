@@ -33,8 +33,10 @@ export interface GameHooks {
   /** Copia JSON del estado de la sim. */
   state(): unknown;
   hash(): number;
-  /** Eventos desde la última lectura. Vacío hasta que la sim exponga su cola de eventos. */
+  /** Eventos de la sim desde la última lectura (p. ej. AnchorDropped, ShipJolt). */
   events(): unknown[];
+  /** Fija el viento del barco (solo pruebas): dirRad hacia donde sopla (rad, sobre (x, z)), speed en m/s. */
+  setWind(dirRad: number, speed: number): void;
   perf(): PerfSample;
   /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
   camera(preset: CameraPresetName): void;

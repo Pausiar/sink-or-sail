@@ -1,3 +1,6 @@
+/** Tabla por tramos lineales: [x, valor] ordenada por x. */
+export type PiecewiseTable = readonly (readonly [number, number])[];
+
 /** Constantes de diseño ajustables. Ningún sistema debe usar números de diseño sueltos. */
 export const TUNING = {
   /** Velocidad del sistema de prueba "spinner" (rad/s). */
@@ -131,10 +134,121 @@ export const TUNING = {
     /** Amortiguación vertical por punto de boyancia a sumersión total (N·s/m), escalada por la fracción sumergida (BUOY_DAMP, M2.3). */
     buoyDampNsPerM: 4000,
     /** Arrastre horizontal longitudinal (eje de eslora) sobre la velocidad relativa al agua (N·s/m a sumersión total) (DRAG_LONG). */
-    dragLongNsPerM: 4000,
+    dragLongNsPerM: 20,
     /** Arrastre horizontal lateral (N·s/m a sumersión total) (DRAG_LAT). Unas 12 veces el longitudinal (quilla). */
-    dragLatNsPerM: 48000,
+    dragLatNsPerM: 240,
+    /** Término cuadrático del arrastre longitudinal (N·s²/m², PLAN §1.7 k_quad·v|v|). Provisional, ver NOTES.md M3.5. */
+    dragLongQuad: 60,
+    /** Término cuadrático del arrastre lateral (N·s²/m²). Provisional, ver NOTES.md M3.5. */
+    dragLatQuad: 720,
     /** Arrastre angular (N·m·s/rad a sumersión total) en los tres ejes (DRAG_ANG). */
     dragAngNmsPerRad: 100000,
+    /** Arrastre angular solo en guiñada (eje vertical, N·m·s/rad). Calibra el diámetro de giro (M3.5); roll y pitch siguen en dragAngNmsPerRad. */
+    dragAngYawNmsPerRad: 50000,
+  },
+  /** Viento y tormentas (PLAN.md §2.2, M3.1). Ángulos en grados, como en el plan. */
+  weather: {
+    wind: {
+      /** Fuerza base por semilla: U(4, 11) m/s (media 7,5). Las ráfagas la modulan ±25 %. */
+      baseSpeedMinMs: 4,
+      baseSpeedMaxMs: 11,
+      gustFraction: 0.25,
+      gustPeriodMinS: 6,
+      gustPeriodMaxS: 14,
+      /** Paseo de la dirección: cada 90 s un nuevo desplazamiento U(-25°, 25°) respecto a la base. */
+      walkAmplitudeDeg: 25,
+      walkIntervalS: 90,
+      /** El cambio se interpola en al menos 20 s; si es grande, tarda lo necesario para no pasar de maxTurnRateDegPerS. */
+      walkRampS: 20,
+      maxTurnRateDegPerS: 2,
+      /** La dirección base nunca a menos de 40° de la dirección de la que vendría el viento desde el rumbo al puerto. */
+      portNoGoDeg: 40,
+      portNoGoTurnDeg: 60,
+    },
+    /** Rumbo directo de la salida al puerto (rad, convenio dirRad: (cos, sin) sobre (x, z)). +Z = PI/2. Temporal hasta M5. */
+    courseToPortRad: Math.PI / 2,
+    storms: {
+      startMinS: 360,
+      startMaxS: 1320,
+      durationMinS: 120,
+      durationMaxS: 180,
+      windSpeedMinMs: 18,
+      windSpeedMaxMs: 24,
+      waveScale: 2.8,
+      secondStormChance: 0.5,
+      placementAttempts: 20,
+    },
+  },
+  /** Vela mayor (PLAN.md §2.3, M3.2). */
+  sail: {
+    /** Densidad del aire (kg/m^3). */
+    airDensityKgM3: 1.225,
+    /** Área de la vela mayor (m^2). */
+    areaM2: 42,
+    /** Altura del centro vélico sobre la cubierta (m). */
+    centerHeightAboveDeckM: 5,
+    /** Fuerza lateral (escora) como fracción de la fuerza de avance. */
+    lateralFraction: 0.25,
+    /** Velocidad máxima del barco (m/s). Por encima, el empuje es 0. */
+    maxSpeedMs: 7.5,
+    /** Fracción de maxSpeedMs desde la que el empuje empieza a reducirse (cap suave). */
+    capStartFraction: 0.8,
+    /** Paso de izado por pulsación de tecla (fracción de la vela; 0,25 = pasos de 25 %). */
+    hoistStep: 0.25,
+    /** Cdrive(TWA en grados): nudos calibrados contra la polar de §2.3 con scripts/calibrate-polar.ts (M3.5). Ver NOTES.md: 135° y 180° superan 1,6 (criterio) y la curva no es suave. */
+    cdriveKnotsDeg: [
+      [0, 0],
+      [40, 0],
+      [45, 0.17926636249751915],
+      [70, 0.9],
+      [90, 0.741573009494672],
+      [100, 1],
+      [130, 1],
+      [135, 2.62564212835683],
+      [180, 2.5327769980454042],
+    ] as PiecewiseTable,
+    /** Viento real de referencia de la polar (m/s). */
+    polarReferenceWindMs: 8,
+    /** Polar objetivo (§2.3) a viento de referencia: [ángulo del viento real (grados), velocidad (m/s)]. */
+    polarKnotsDeg: [
+      [40, 0],
+      [45, 2.8],
+      [90, 4.6],
+      [135, 5.2],
+      [180, 4.0],
+    ] as PiecewiseTable,
+  },
+  /** Timón y rueda (PLAN.md §2.3, M3.3). */
+  rudder: {
+    /** Ángulo máximo del timón a cada banda (grados, ±). */
+    maxAngleDeg: 35,
+    /** Velocidad máxima de giro de la rueda (grados/s). */
+    wheelRateDegPerS: 60,
+    /** Velocidad longitudinal mínima para que el timón gire el barco (m/s). Por debajo, par nulo. */
+    minSpeedMs: 0.15,
+    /**
+     * Ganancia del par de guiñada: T = gain · v_long² · sin(ángulo) (N·m / (m²/s²)).
+     * Calibrada para diámetro de giro ≈ 70 m a 4,5 m/s con timón a tope (ver NOTES.md, M3.3).
+     */
+    torqueGainNmPerM2S2: 1110,
+  },
+  /** Ancla (PLAN.md §2.3, M3.4). */
+  anchor: {
+    /** Masa del barco usada para convertir fuerza en aceleración (kg). Copia de §2.3 (12 000 kg en vacío). */
+    shipMassKg: 12000,
+    /** Duración de la caída de la cadena/ancla hasta tocar fondo (s). */
+    dropTimeS: 1.5,
+    /** Duración de la subida hasta `up` (s). Con mejora serían 2 s. */
+    raiseTimeS: 4,
+    /** Holgura de cuerda: la fuerza solo actúa a partir de esta distancia (m). 5 m (no 25): ver NOTES.md. */
+    ropeLengthM: 5,
+    /** Rigidez del resorte de la cuerda tensa (N/m). */
+    stiffnessNPerM: 20000,
+    /** Amortiguación de la cuerda tensa (N·s/m) aplicada a la velocidad de estiramiento. */
+    dampingNsPerM: 20000,
+    /** Límite de la fuerza del ancla (N), para evitar explosiones numéricas. */
+    maxForceN: 60000,
+    /** Aceleración a partir de la cual el tirón del ancla emite ShipJolt (m/s²). */
+    joltAccelThresholdMs2: 2,
   },
 } as const;

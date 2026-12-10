@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cdriveAt, computeSailForce, polarSpeedTarget, type SailInput } from '../../src/sim/ship/sail';
 import { SHIP_SHAPE } from '../../src/sim/ship/shipShape';
-import { SAIL_TUNING } from '../../src/shared/tuningSail';
+import { TUNING } from '../../src/shared/tuning';
+
 import type { Quat, Vec3 } from '../../src/sim/physics/buoyancy';
 
 const DEG = Math.PI / 180;
@@ -34,15 +35,20 @@ function input(over: Partial<SailInput> & { thetaDeg?: number; speed?: number } 
 }
 
 /** Fuerza de avance a plena potencia (Cdrive = 1, sin cap) con viento de referencia y barco quieto. */
-const FULL_DRIVE = 0.5 * SAIL_TUNING.airDensityKgM3 * SAIL_TUNING.areaM2 * REF_WIND * REF_WIND;
+const FULL_DRIVE = 0.5 * TUNING.sail.airDensityKgM3 * TUNING.sail.areaM2 * REF_WIND * REF_WIND;
 
-/** Cdrive esperado según §2.3, derivado a mano de los puntos de la tabla. */
+/** Cdrive esperado: interpolación a mano por tramos de los nudos de TUNING.sail (calibrados en M3.5). */
 function expectedCdrive(deg: number): number {
+  const k = TUNING.sail.cdriveKnotsDeg;
+  const [k45, k90, k135, k180] = [k[2]![1], k[4]![1], k[7]![1], k[8]![1]];
   if (deg <= 40) return 0;
-  if (deg <= 70) return (0.9 * (deg - 40)) / 30;
-  if (deg <= 100) return 0.9 + (0.1 * (deg - 70)) / 30;
+  if (deg <= 45) return (k45 * (deg - 40)) / 5;
+  if (deg <= 70) return k45 + ((0.9 - k45) * (deg - 45)) / 25;
+  if (deg <= 90) return 0.9 + ((k90 - 0.9) * (deg - 70)) / 20;
+  if (deg <= 100) return k90 + ((1 - k90) * (deg - 90)) / 10;
   if (deg <= 130) return 1;
-  return 1 - (0.25 * (deg - 130)) / 50;
+  if (deg <= 135) return 1 + ((k135 - 1) * (deg - 130)) / 5;
+  return k135 + ((k180 - k135) * (deg - 135)) / 45;
 }
 
 describe('vela (M3.2)', () => {
@@ -50,7 +56,7 @@ describe('vela (M3.2)', () => {
     for (const deg of [0, 20, 40, 45, 70, 90, 100, 115, 130, 135, 160, 180]) {
       expect(cdriveAt(deg * DEG)).toBeCloseTo(expectedCdrive(deg), 9);
     }
-    expect(cdriveAt(180 * DEG)).toBeCloseTo(0.75, 9);
+    expect(cdriveAt(180 * DEG)).toBeCloseTo(TUNING.sail.cdriveKnotsDeg[8]![1], 9);
     expect(cdriveAt(-90 * DEG)).toBeCloseTo(cdriveAt(90 * DEG), 12);
   });
 
@@ -78,8 +84,8 @@ describe('vela (M3.2)', () => {
     expect(v0).toBeGreaterThan(0);
     expect(at(6)).toBeLessThan(v0);
     expect(at(6.5)).toBeLessThan(at(6));
-    expect(at(SAIL_TUNING.maxSpeedMs)).toBeCloseTo(0, 9);
-    expect(at(SAIL_TUNING.maxSpeedMs + 2)).toBe(0);
+    expect(at(TUNING.sail.maxSpeedMs)).toBeCloseTo(0, 9);
+    expect(at(TUNING.sail.maxSpeedMs + 2)).toBe(0);
   });
 
   it('la fuerza lateral es 0,25 veces la de avance en magnitud', () => {
@@ -87,7 +93,7 @@ describe('vela (M3.2)', () => {
     const fwd = out.force.z;
     const lat = Math.abs(out.force.x);
     expect(lat).toBeGreaterThan(0);
-    expect(lat).toBeCloseTo(SAIL_TUNING.lateralFraction * fwd, 6);
+    expect(lat).toBeCloseTo(TUNING.sail.lateralFraction * fwd, 6);
   });
 
   it('la escora empuja a sotavento: viento por estribor empuja a babor', () => {
@@ -131,7 +137,7 @@ describe('vela (M3.2)', () => {
   it('el punto de aplicación es el centro vélico: 5 m sobre la cubierta, en el mástil', () => {
     const out = computeSailForce(input({ shipPos: { x: 1, y: 2, z: 3 } }));
     expect(out.point.x).toBeCloseTo(1, 9);
-    expect(out.point.y).toBeCloseTo(2 + SHIP_SHAPE.deckY + SAIL_TUNING.centerHeightAboveDeckM, 9);
+    expect(out.point.y).toBeCloseTo(2 + SHIP_SHAPE.deckY + TUNING.sail.centerHeightAboveDeckM, 9);
     expect(out.point.z).toBeCloseTo(3 + SHIP_SHAPE.mast.base.z, 9);
   });
 

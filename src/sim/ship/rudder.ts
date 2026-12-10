@@ -1,12 +1,12 @@
 // Timón y rueda del barco (PLAN.md §2.3, M3.3). Módulo puro, sin three ni DOM.
 // Decisión: el ángulo de la rueda es el ángulo del timón (sin retardo mecánico).
 
-import { RUDDER_TUNING } from '../../shared/tuningRudder';
+import { TUNING } from '../../shared/tuning';
 import { clamp } from '../../shared/math';
 
 const DEG_TO_RAD = Math.PI / 180;
-const MAX_ANGLE_RAD = RUDDER_TUNING.maxAngleDeg * DEG_TO_RAD;
-const WHEEL_RATE_RAD_PER_S = RUDDER_TUNING.wheelRateDegPerS * DEG_TO_RAD;
+const MAX_ANGLE_RAD = TUNING.rudder.maxAngleDeg * DEG_TO_RAD;
+const WHEEL_RATE_RAD_PER_S = TUNING.rudder.wheelRateDegPerS * DEG_TO_RAD;
 
 /** Estado de la rueda/timón. Ángulo en rad; el signo lo fija el par de guiñada (positivo ángulo → par positivo). */
 export interface RudderState {
@@ -37,9 +37,9 @@ export function stepRudder(state: RudderState, steerDelta: number, dt: number): 
  */
 export function computeRudderTorque(input: { readonly rudderAngle: number; readonly longSpeed: number }): number {
   const { rudderAngle, longSpeed } = input;
-  if (!(Math.abs(longSpeed) >= RUDDER_TUNING.minSpeedMs)) return 0;
+  if (!(Math.abs(longSpeed) >= TUNING.rudder.minSpeedMs)) return 0;
   const angle = clamp(Number.isFinite(rudderAngle) ? rudderAngle : 0, -MAX_ANGLE_RAD, MAX_ANGLE_RAD);
-  return RUDDER_TUNING.torqueGainNmPerM2S2 * longSpeed * longSpeed * Math.sin(angle);
+  return TUNING.rudder.torqueGainNmPerM2S2 * longSpeed * longSpeed * Math.sin(angle);
 }
 
 /** Límite del ángulo del timón (rad, ±). */

@@ -68,7 +68,7 @@
 - M3.4: `computeAnchorForce(state, shipPos, shipVel, dt, bus?)` añade un 5.º parámetro opcional `bus` para emitir `AnchorDropped` y `ShipJolt` (EventBus no sabe de tipos de dominio). Tipos de eventos definidos en `anchor.ts`; `events.ts` no cambió (no hay unión central). Cuerda que solo tira: F = -(k·estiramiento + c·v_radial)·n, acotada a `maxForceN`. Fuerza activa en `down` y `raising`, nula en `up` y `dropping`.
 - M3.4: el reloj de fase usa una tolerancia de 1e-9 s; 90 ticks de 1/60 s no suman exactamente 1,5 s.
 - M3.4 (decisión, por indicación del coordinador): la cuerda de 25 m del plan es incompatible con frenar de 5 m/s a <0,3 m/s en ≤3,0 s. Se usa holgura de cuerda `ropeLengthM` = 5 m, rigidez 20 000 N/m y amortiguación 20 000 N·s/m (antes 2000 y 6859). Medido: frenado 2,93 s tras tocar fondo (sonda con el integrador de test, arrastre 4000 N·s/m); fuerza máx de la cuerda 27,5 kN (acotada a 60 kN); aceleración de la cuerda máx 2,30 m/s² (total con arrastre 2,75 m/s²); con viento 11 m/s y vela 100 %, distancia máxima al punto 5,3 m (≤27 m). Margen del frenado solo 0,07 s: si cambian masa o arrastre, repetir. La cuerda de 5 m sigue llamando a `ropeLengthM` en el código; el nombre `ANCHOR_TUNING` se mantiene (el encargo decía `ANCLA_TUNING`).
-- M3.5 (fusión): `TUNING.weather`, `TUNING.sail`, `TUNING.rudder` y `TUNING.anchor` en `tuning.ts` (mismos valores). `PiecewiseTable` se exporta desde `tuning.ts`. Añadidos `TUNING.sail.hoistStep` (0,25: pasos de izado) y `TUNING.weather.courseToPortRad` (π/2, +Z; temporal hasta M5). Los tests se actualizaron a los nuevos nombres; 115 verdes antes de añadir pruebas.
+- M3.5 (fusión): `TUNING.weather`, `TUNING.sail`, `TUNING.rudder` y `TUNING.anchor` en `tuning.ts` (mismos valores). `PiecewiseTable` se exporta desde `tuning.ts`. Añadidos `TUNING.sail.hoistStep` (0,25: pasos de izado) y `TUNING.weather.courseToPortRad` (π/2, +Z; temporal hasta M5; retirado en M6.8, ahora el rumbo sale del mundo con `courseToPortRad(spec)`). Los tests se actualizaron a los nuevos nombres; 115 verdes antes de añadir pruebas.
 - M3.5 (`src/sim/ship/shipSystem.ts`, archivo nuevo): une viento (Weather por semilla; `setWind` lo anula para pruebas), izado en pasos enteros, timón con `stepRudder`/`computeRudderTorque` (par en el eje vertical del barco) y ancla. Sin Rapier: devuelve fuerzas y `ShipBody.applyControlForces` las aplica. Orden en `Simulation.step`: viento → hidrostática (resetea fuerzas) → fuerzas de control → paso Rapier → `controls`.
 - M3.5: `sailDelta` y `steerDelta` de todos los jugadores se suman y se acotan a ±1; `anchorToggle` alterna si alguno lo pide ("de momento cualquier jugador"). Los campos de `PlayerInputFrame` ya existían: no se añadió ninguno.
 - M3.5 (`src/client/input/bindings.ts`): R/F/X son pulsaciones que se acumulan y consumen una por tick (no se pierden entre ticks). Flechas: mantenidas = rueda; un toque corto se entrega en el tick siguiente.
@@ -344,7 +344,7 @@
 
 ## M6.8 — Bot marinero (`sailor`)
 
-Estado: **criterio de aceptación NO cumplido**. Medido con `npm run sim -- --seeds 1-30 --bot sailor` (código actual): 22/30 victorias (73,3 %) frente al 90 % exigido; media 25,1 min frente a 13–18; 10 partidas por encima de 26 min (máximo 40,0, todas en el tope de 40 min). Verificado: typecheck, purity, build; `npm test` 345/346, el único fallo es `tests/unit/hud.test.ts` (M6.7, ver abajo). No se ha aplicado ningún cambio de tuning de la sim.
+Estado: **criterio NO cumplido del todo**. Tras los ajustes autorizados por el coordinador (paso 1 a 3a, ver tabla), 30 semillas: 27/30 victorias (90,0 %, cumple justo), media 19,77 min (criterio 13–18: NO), máximo 40,00 min, 3 partidas > 26 min (criterio ninguna: NO). Verificado: typecheck, purity, build; `npm test` 350/350 (37 ficheros). Ajustes aplicados abajo; la primera medición (22/30) queda como referencia.
 
 Cambios en el casco (M2, deliberados, aprobados en la orden de trabajo):
 - `plankBoxX` 0,9 → 1,2: abre un corredor de 0,8 m entre el banco y la caja de tablas (antes, 0,5 m: no cabía una cápsula de 0,6 m).
@@ -372,13 +372,23 @@ Diagnóstico por semilla (run 8, código final):
 
 Tiempos por partida (run 8): 12,7 s de reloj por partida; 380 s para 30 semillas.
 
-Tuning propuesto (NO aplicado, pendiente de aprobación):
-- `sailorBot.tackAngleDeg` y `tackSpacingM`: el principal responsable de las patas largas. Candidatos a probar: ángulo de bordo más cerrado cuando el puerto está cerca de la ceñida, o bordos más cortos.
-- No se propone cambiar polar ni tuning de la sim sin preguntar.
-- ACTUALIZACIÓN M6.7 (tras el cambio de layout de ranuras y `Simulation.dispose()` del otro agente):
-  - RESUELTO el hallazgo de parche: con el layout nuevo, el choque frontal (semilla 7, 4 m/s) abre la ranura 19 a z = 4,00 m, bajo la flotación, y es alcanzable desde la bodega (pose x = ±1,0 junto a la pared, mirando a la ranura; `aimedHole` acierta). El e2e ahora parchea EL agujero del choque, no uno abierto con `openHoles`. El desvío de `openHoles` queda obsoleto.
-  - `restartGame()` llama a `sim.dispose()` de la sim anterior antes de crear la nueva. Con `restarting` activo el bucle y `stepOnce` no avanzan la sim, así que nunca se usa una sim liberada. Gancho `disposedSims()` para el e2e. Medido: 3 reinicios seguidos → `disposedSims` = 1, 2, 3, y cada sim nueva arranca en tick 0.
-  - `tests/unit/hud.test.ts`: la prueba del agujero más cercano deriva las posiciones de `SHIP_SHAPE.holeSlots` (ranuras 0 y 3 del layout actual, z −4,00 y −0,57); el pie queda OFFSET_M = 0,5 m por delante de la ranura 3, y se comprueba que la ranura 0 queda más lejos. Sin números fijos del layout. Lo que se prueba no cambia.
-  - Medido en la misma ejecución: typecheck limpio; purity OK (40 archivos); `npx vitest run` 350/350 en 37 ficheros; `npm run build` OK; `npm run e2e` 17/17 (core-loop: 20,2 s, 9,1 s y 24,3 s).
-  - `captures/M2` cambió durante el e2e (checkout de tres PNG de M2, ya restaurados con `git checkout -- captures/M2`).
-  - Captura `captures/M6/hud-leak.png` (esta ejecución, tick ~20 tras el choque): “¡VÍA DE AGUA!” en rojo centrado en la parte superior (bajo la brújula). El panel de estado abajo a la derecha: "Agua: 1 / 6000 L", barra casi vacía, "Estructura: 94 / 100", "Tablas: 6 · Brea: 0", "En mano: mano vacía". El panel de depuración de arriba a la izquierda no se solapa.
+Ajustes de tuning aplicados (aprobados por el coordinador; polar y física sin tocar). Medido con `npm run sim -- --seeds 1-30 --bot sailor` tras cada paso:
+
+| Paso | Cambio | Victorias | Media (min) | Máx (min) | > 26 min |
+|---|---|---|---|---|---|
+| Ref. | código previo (rumbo provisional π/2) | 22/30 (73,3 %) | 25,09 | 40,00 | 10 |
+| 1 | `courseToPortRad` derivado del mundo (`courseToPortRad(spec)`, sin constante) | 24/30 (80,0 %) | 23,82 | 40,00 | 8 |
+| 2a | `portNoGoDeg` 40→65, `portNoGoTurnDeg` 60→70 | 26/30 (86,7 %) | 21,20 | 40,00 | 6 |
+| 2b | además `walkAmplitudeDeg` 25→15 (REVERTIDO) | 23/30 (76,7 %) | 23,33 | 40,00 | 8 |
+| 3a | `avoidDeviationDeg` 25→45 (FINAL) | 27/30 (90,0 %) | 19,78 | 40,00 | 3 |
+| 3b | `tackTriggerDeg` 50→45 (REVERTIDO, sin efecto) | 27/30 | 19,77 | 40,00 | 3 |
+| 3c | `tackAngleDeg` 55→65 (REVERTIDO, sin efecto) | 27/30 | 19,77 | 40,00 | 3 |
+
+- Paso 1 (bug real): el rumbo al puerto era la constante π/2 para todas las semillas; el viento y el calendario de tormentas se derivaban de ella en `simulation.ts` y `shipSystem.ts`. Ahora `courseToPortRad(spec)` (`src/sim/world/worldGen.ts`) da `atan2(port.z - start.z, port.x - start.x)` y se pasa a ambos. Prueba: `tests/unit/weatherCourse.test.ts` (11 pruebas con `weather.test.ts`).
+- Paso 2: la ceñida que alargaba las partidas venía de viento a 15–40° del rumbo al puerto. Con 65/70 el viento queda al menos a 40° tras la deriva. `weather.test.ts` no fijaba valores (usa `TUNING`); solo se corrigió el título de una prueba que decía "40°".
+- Paso 3 (bot): semilla 11 medida con trayectoria: navegaba en bordada hacia el norte a 2,6–3 m/s, la isla de (424, 399) r=166 quedaba en su camino, el bot solo corregía 23° (81° → 104°) y el casco tocaba la costa a 900 s. La recuperación de barco clavado (velocidad < 0,3 m/s) se dispara, pero sin velocidad el timón no gira el casco. Conclusión: fallo de evitación del bot; la sim no lo causa, pero impide salir. La semilla 27, clavada en la ronda anterior, gana tras el paso 2a; no se ha analizado por qué.
+- Causas de la media: la distancia salida→puerto es 4200–4240 m en todas las semillas; la velocidad media de las victorias es 4,08 m/s (media 17 min a esa velocidad). La media de 19,8 min viene de semillas a 5–6 kn. El criterio 13–18 min exige más velocidad media, que depende del polar (no tocado) y de la navegación.
+
+Pérdidas restantes (run del paso 3a): semillas 9 (40 min, 2 agujeros, 136 L) y 11 (40 min, 1 agujero; no verificado tras el paso 3a si sigue clavada en la isla), 17 hundida (5 agujeros, 6030 L, 25,6 min). Pendiente: mirar la 9 y la 17 con trayectoria; el presupuesto de barridos (6) se agotó.
+
+Tuning NO aplicado (para decidir): ninguno más. Candidatos si se quiere bajar la media: `tackSpacingM` (300) y velocidad de bordo, o la prueba de avoidance con `lookAheadM` (120). Polar y física de la sim: no se proponen sin preguntar.

@@ -517,7 +517,7 @@ export const TUNING = {
     outOfIronsDeg: 45,
     /** Mirada por delante para esquivar: si el rumbo corta una isla o roca en este tramo, se desvía. */
     lookAheadM: 120,
-    avoidDeviationDeg: 25,
+    avoidDeviationDeg: 45,
     /** Semianchura del pasillo de paso alrededor de la proa: manga del barco más margen (m). */
     corridorHalfWidthM: 8,
     /** Timón: ganancias del control de rumbo (ángulo de timón deseado = Kp·error + Kd·tasa de guiñada). */

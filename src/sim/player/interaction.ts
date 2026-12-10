@@ -1,0 +1,172 @@
+// Interacción y puestos (PLAN.md M4.4). Módulo puro: sin DOM ni azar.
+// Interactuables fijos en cubierta (timón, cabrestante, escala de abordaje y escotilla). Se detectan con un rayo
+// desde los ojos del jugador, con alcance TUNING.interaction.rangeM. Un puesto (timón o cabrestante) lo ocupa un
+// solo jugador: mientras lo ocupa, su movimiento se redirige al barco y el jugador queda fijo en el puesto.
+// Escala y escotilla se detectan pero no ocupan nada hasta M4.5.
+
+import { TUNING } from '../../shared/tuning';
+import type { PlayerId } from '../../shared/types';
+import type { PlayerState, StationType } from '../core/state';
+import type { Vec3 } from '../physics/buoyancy';
+import { DECK_LAYOUT } from '../physics/deckWorld';
+import { SHIP_SHAPE } from '../ship/shipShape';
+import { emptyInputFrame, type PlayerInputFrame } from '../players/inputFrame';
+
+const I = TUNING.interaction;
+const P = TUNING.player;
+const HALF_LEN = SHIP_SHAPE.lengthM / 2;
+/** Umbral de la palanca de vela: por encima de él, W/S cuenta como pulsación de vela. */
+const SAIL_KEY_THRESHOLD = 0.5;
+
+/** Interactuable de cubierta. Posición en planta (m, coordenadas locales del barco). */
+export interface Interactable {
+  readonly id: string;
+  readonly type: StationType;
+  readonly pos: { readonly x: number; readonly z: number };
+  /** Radio de la zona del objeto para el rayo (m). */
+  readonly radiusM: number;
+  /** Punto donde se planta el jugador al ocupar el puesto. Solo los puestos lo tienen. */
+  readonly stand?: { readonly x: number; readonly z: number };
+}
+
+/** Órdenes que un puesto añade al barco en este tick. */
+export interface StationOrders {
+  readonly steerDelta: number;
+  readonly sailDelta: number;
+  readonly anchorToggle: boolean;
+}
+
+const CAPSTAN = SHIP_SHAPE.capstan.base;
+const HELM = SHIP_SHAPE.rudder;
+
+/**
+ * Interactuables de cubierta, derivados de la forma del barco (sin números sueltos):
+ * timón a popa con el jugador plantado a proa del poste; cabrestante a proa con el jugador a popa de él;
+ * escala de abordaje en el hueco de la barandilla de popa; escotilla sobre la escalera de la bodega.
+ */
+export const DECK_INTERACTABLES: readonly Interactable[] = [
+  {
+    id: 'helm',
+    type: 'helm',
+    pos: { x: HELM.x, z: HELM.z },
+    radiusM: I.helmRadiusM,
+    stand: { x: HELM.x, z: HELM.z + I.standOffsetM },
+  },
+  {
+    id: 'capstan',
+    type: 'capstan',
+    pos: { x: CAPSTAN.x, z: CAPSTAN.z },
+    radiusM: I.capstanRadiusM,
+    stand: { x: CAPSTAN.x, z: CAPSTAN.z - I.standOffsetM },
+  },
+  { id: 'ladder', type: 'ladder', pos: { x: 0, z: -HALF_LEN }, radiusM: I.ladderRadiusM },
+  {
+    id: 'hatch',
+    type: 'hatch',
+    pos: { x: 0, z: (DECK_LAYOUT.hatchZFromM + DECK_LAYOUT.hatchZToM) / 2 },
+    radiusM: I.hatchRadiusM,
+  },
+];
+
+/** Tipos que ocupan un puesto en M4.4. */
+const OCCUPIABLE: ReadonlySet<StationType> = new Set<StationType>(['helm', 'capstan']);
+
+/** Intersección de un rayo unitario (origen o, dirección d) con una esfera (centro c, radio r). Null si no corta. */
+function raySphereT(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
+  const ox = o.x - c.x;
+  const oy = o.y - c.y;
+  const oz = o.z - c.z;
+  const b = ox * d.x + oy * d.y + oz * d.z;
+  const cc = ox * ox + oy * oy + oz * oz - r * r;
+  if (cc <= 0) return 0; // el origen ya está dentro de la esfera
+  const disc = b * b - cc;
+  if (disc < 0) return null;
+  const t = -b - Math.sqrt(disc);
+  return t >= 0 ? t : null;
+}
+
+/**
+ * Interactuable más cercano que corta el rayo de la mirada del jugador (yaw y pitch, alcance rangeM).
+ * Los ojos están a P.eyeHeightM sobre los pies. Null si no hay ninguno a alcance.
+ */
+export function pickInteractable(feet: Vec3, yaw: number, pitch: number): Interactable | null {
+  const cp = Math.cos(pitch);
+  const dir: Vec3 = { x: Math.sin(yaw) * cp, y: Math.sin(pitch), z: Math.cos(yaw) * cp };
+  const eye: Vec3 = { x: feet.x, y: feet.y + P.eyeHeightM, z: feet.z };
+  let best: Interactable | null = null;
+  let bestT = Infinity;
+  for (const it of DECK_INTERACTABLES) {
+    const center: Vec3 = { x: it.pos.x, y: SHIP_SHAPE.deckY + I.focusHeightM, z: it.pos.z };
+    const t = raySphereT(eye, dir, center, it.radiusM);
+    if (t !== null && t <= I.rangeM && t < bestT) {
+      best = it;
+      bestT = t;
+    }
+  }
+  return best;
+}
+
+/** Distancia horizontal (m) de los pies del jugador al centro del interactuable. */
+function horizontalDistance(feet: Vec3, it: Interactable): number {
+  return Math.hypot(feet.x - it.pos.x, feet.z - it.pos.z);
+}
+
+/** Interactuable por id (de la lista fija). */
+function byId(id: string): Interactable | undefined {
+  return DECK_INTERACTABLES.find((it) => it.id === id);
+}
+
+/** Ids de los puestos ocupados por otros jugadores (un puesto solo lo ocupa un jugador). */
+function occupiedBy(players: readonly PlayerState[], id: string, except: PlayerId): boolean {
+  return players.some((q) => q.id !== except && q.station?.id === id);
+}
+
+/** Dirección de vela pedida por W/S: -1, 0 o 1. */
+function sailKeyDir(moveZ: number): number {
+  if (moveZ > SAIL_KEY_THRESHOLD) return 1;
+  if (moveZ < -SAIL_KEY_THRESHOLD) return -1;
+  return 0;
+}
+
+/**
+ * Avanza los puestos un tick (M4.4). Muta `station`, la posición fija y los campos de pulsación de cada jugador.
+ * Devuelve las órdenes que los puestos dan al barco este tick: el timón toma A/D (steerDelta) y W/S por flanco
+ * (sailDelta, un paso de izado por pulsación); el cabrestante, al ocuparlo, alterna el ancla.
+ * Orden de los jugadores: el de `players`, así que el resultado es determinista.
+ */
+export function stepStations(
+  players: readonly PlayerState[],
+  inputs: ReadonlyMap<PlayerId, PlayerInputFrame>,
+): StationOrders[] {
+  const orders: StationOrders[] = [];
+  for (const p of players) {
+    const f = inputs.get(p.id) ?? emptyInputFrame();
+    const pressed = f.interact && !p.interactHeld;
+    p.interactHeld = f.interact;
+    const dir = sailKeyDir(f.moveZ);
+    const sailEdge = dir !== 0 && dir !== p.helmSailDir ? dir : 0;
+    p.helmSailDir = dir;
+
+    if (p.station) {
+      const it = byId(p.station.id);
+      const away = it !== undefined && horizontalDistance(p.localPos, it) > I.releaseRadiusM;
+      if (pressed || away) {
+        p.station = null;
+        continue;
+      }
+      if (p.station.type === 'helm') {
+        orders.push({ steerDelta: Math.max(-1, Math.min(1, f.moveX)), sailDelta: sailEdge, anchorToggle: false });
+      }
+      continue;
+    }
+
+    if (!pressed) continue;
+    const it = pickInteractable(p.localPos, p.yaw, p.pitch);
+    if (!it || !OCCUPIABLE.has(it.type) || !it.stand) continue;
+    if (occupiedBy(players, it.id, p.id)) continue;
+    p.station = { id: it.id, type: it.type };
+    p.localPos = { x: it.stand.x, y: SHIP_SHAPE.deckY, z: it.stand.z };
+    if (it.type === 'capstan') orders.push({ steerDelta: 0, sailDelta: 0, anchorToggle: true });
+  }
+  return orders;
+}

@@ -142,3 +142,20 @@
 - E2E: ship-float calado 1,534 m (sin cambio); sim 0,210 ms/tick (antes 0,228, ruido de medida).
 - Erratas aceptadas (también en PLAN.md, Erratas): (1) «caminar 5 s» no puede recorrer 21 m en un barco de 14 m; el criterio válido es parar en la barandilla de proa (medido 10,58 m, holgura 0,0201 m). (2) bodega de 2,2 m (ver arriba).
 - Los tests de la escalera y del personaje ya no tienen errores: `npm test` 140/140.
+
+## M4.4 (interacción y puestos)
+- Decisión: detección solo por rayo desde los ojos (alcance `TUNING.interaction.rangeM` = 2 m) contra una esfera por objeto; no hay detección por proximidad. Posiciones derivadas de `SHIP_SHAPE.rudder`, `SHIP_SHAPE.capstan` y `DECK_LAYOUT` (`interaction.ts`, `DECK_INTERACTABLES`).
+- Decisión: E sobre el cabrestante ocupa el puesto y alterna el ancla en el mismo tick; E de nuevo suelta sin alternar; alejarse más de `releaseRadiusM` (1,5 m) también suelta. Escala y escotilla se detectan pero no ocupan nada (M4.5).
+- Decisión: en el timón, steerDelta = moveX (A/D) y sailDelta = flanco de W/S (un paso de izado por pulsación; mantener W no iza cuatro pasos seguidos). Estado nuevo en `PlayerState`: `station`, `interactHeld`, `helmSailDir`.
+- Decisión: al ocupar un puesto, el jugador se planta en su punto `stand` (a 0,8 m del objeto); su cápsula de Rapier se mueve con él.
+- Pendiente: `ShipSystem` sigue sumando los sailDelta/steerDelta de entrada directa de cualquier jugador. Así lo necesita `tests/e2e/sailing.spec.ts` (R/F y flechas sin puesto). El plan de M3.5 pedía que en M4 solo mande quien está en el puesto: eso exige cambiar ese e2e y `src/client/input/bindings.ts`.
+- Medido (`tests/unit/interaction.test.ts`, 8/8): D durante 2 s desde el timón → rueda 31° a 0,52 s y tope de 35° a 0,6 s; el jugador no cambia de posición mientras está en el puesto. E con el jugador lejos no hace nada (rueda 0). Con dos jugadores, el segundo no ocupa el timón. El jugador pulsa E a 1,11 m horizontales del timón. Mismo guion, mismo hash.
+
+## M4.3 (cámara en primera persona)
+- Decisión: la cámara = pose interpolada del barco (`shipView.group`, mismo alpha) ∘ vista local del jugador interpolada (`lerpPlayerView`). Roll del barco al 50 % solo en la orientación (Euler YXZ, eje z); la posición usa la pose completa.
+- Decisión: sentido de los ejes. Ratón a la derecha da yaw negativo. D da `moveX = -1` porque en la cámara (yaw 0 mira a +z) la derecha es -x. El comentario de `playerSystem.ts` («moveX positivo = +x, derecha del barco») no coincide con eso: su +x es la izquierda vista desde la cámara. No lo he tocado (archivo del otro agente).
+- Decisión: `setPreset` fija la cámara (`CameraRig.isPinned`) para las capturas; F1 la libera. Sin preset, el modo por defecto es primera persona también en DEV.
+- Medido: `tests/e2e/walk.spec.ts` 4/4 (W con teclado real: >3 m en 1 s de sim y hacia la mirada; D hacia la derecha de la cámara; ratón: Δyaw = -Σ movementX·sens con tolerancia 1e-6; jitter). Unit: `firstPerson.test.ts` y `localInput.test.ts`, todo verde.
+- Medido jitter (barco a 4,75 m/s con viento 8 m/s y vela al 100 %, jugador quieto, 105 frames en vivo): segunda diferencia pico 5,2e-14 m (criterio ≤ 0,01 m).
+- Medido con defecto plantado (cámara con la pose del barco sin interpolar, revertido después): pico 2,6e-4 m. La medida lo detecta, pero ese pico queda por debajo del umbral de 0,01 m, así que el umbral no atrapa este defecto.
+- Interfaz: `localInput.sample` consume el ratón acumulado en cada tick; `pointerLock.ts` ya no acumula, solo emite eventos.

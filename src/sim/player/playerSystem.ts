@@ -41,7 +41,18 @@ export class PlayerSystem {
     if (this.handles.has(id)) throw new Error(`spawnOnDeck: el jugador ${id} ya tiene personaje`);
     const feet = { x: P.spawnLocal.x, y: SHIP_SHAPE.deckY, z: P.spawnLocal.z };
     this.handles.set(id, createCharacter(this.deck, feet));
-    return { id, frame: 'deck', localPos: feet, yaw: 0, pitch: 0, vel: { x: 0, y: 0, z: 0 }, grounded: true };
+    return {
+      id,
+      frame: 'deck',
+      station: null,
+      interactHeld: false,
+      helmSailDir: 0,
+      localPos: feet,
+      yaw: 0,
+      pitch: 0,
+      vel: { x: 0, y: 0, z: 0 },
+      grounded: true,
+    };
   }
 
   /** Avanza un tick al jugador `p` (muta su estado). `gravity` es la gravedad local del tick. */
@@ -54,6 +65,15 @@ export class PlayerSystem {
     p.yaw = wrapAngle(p.yaw + input.lookYawDelta);
     const pitchLimit = TUNING.camera.pitchLimitDeg * DEG;
     p.pitch = clamp(p.pitch + input.lookPitchDelta, -pitchLimit, pitchLimit);
+
+    if (p.station) {
+      // En un puesto el jugador queda fijo: su movimiento va al barco (interaction.ts, M4.4). La cápsula sigue
+      // a sus pies para que los demás personajes la vean en el mismo sitio.
+      handle.collider.setTranslation({ x: p.localPos.x, y: p.localPos.y + P.capsuleHeightM / 2, z: p.localPos.z });
+      p.vel = { x: 0, y: 0, z: 0 };
+      p.grounded = true;
+      return;
+    }
 
     const vel = p.vel;
     // Escora: ángulo entre la gravedad local y el "abajo" del barco.

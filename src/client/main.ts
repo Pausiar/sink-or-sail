@@ -5,18 +5,26 @@ import { type LookName, LOOK_PRESETS, presetSunDirection } from '../shared/lookP
 import { TUNING } from '../shared/tuning';
 import type { PlayerId } from '../shared/types';
 import { WAVE_SCALE, waterHeightAt } from '../shared/waves';
-import { CameraRig, isDebugFlyAllowed } from './render/camera';
+import {
+  CameraRig,
+  firstPersonPose,
+  isDebugFlyAllowed,
+  lerpPlayerView,
+  type PlayerView,
+  type ViewPose,
+} from './render/camera';
 import { applyLookPreset, createRenderer } from './render/renderer';
 import { createSceneLights } from './render/lighting';
 import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
 import { ShipView } from './render/views/shipView';
 import { PointerLockInput } from './input/pointerLock';
-import { DebugBindings } from './input/bindings';
+import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
 import {
   type PerfSample,
   installTestHooks,
+  type RenderPose,
   sampleWaterHeightsGPU,
   type WaterProbeContext,
 } from './testHooks';
@@ -27,9 +35,9 @@ const MAX_STEPS_PER_FRAME = 5;
 const MAX_FRAME_DELTA_S = 0.25;
 /** Lejano de la cámara (m): el mar debe verse hasta el horizonte. */
 const CAMERA_FAR_M = 12000;
-/** Texto de ayuda que se oculta tras el primer clic. */
+/** Texto de ayuda que se oculta tras el primer clic (solo en DEV o VITE_TEST). */
 const HUD_TEXT =
-  'Click: capturar ratón · WASD mover · Q/E bajar/subir · Shift rápido · F1 alternar cámara';
+  'Click: capturar ratón · WASD andar · Espacio saltar · Shift correr · F1 cámara libre (depuración)';
 
 const canvas = document.getElementById('game');
 if (!(canvas instanceof HTMLCanvasElement)) {
@@ -40,7 +48,7 @@ const renderer = createRenderer(canvas);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, CAMERA_FAR_M);
+const camera = new THREE.PerspectiveCamera(TUNING.camera.fovDeg, 1, 0.1, CAMERA_FAR_M);
 const sky = createSky(scene);
 const lights = createSceneLights(scene);
 let currentLook: LookName = 'clear';
@@ -50,27 +58,27 @@ applyLookPreset(currentLook, scene, lookObjects);
 const ocean = new Ocean();
 scene.add(ocean.mesh);
 
-/** Jugador local: el que maneja el barco con las teclas de depuración (M3.5). */
+/** Jugador local: el que controla el teclado y el ratón de esta pestaña (M3.5 y M4.3). */
 const LOCAL_PLAYER_ID: PlayerId = 0;
-const NO_KEYS: ReadonlySet<string> = new Set();
-const debugBindings = new DebugBindings(() => input?.pressedKeys ?? NO_KEYS);
 
-// Cámara: arranca en la vista lateral del barco. El vuelo de depuración (F1) solo existe en DEV o VITE_TEST.
+// Cámara: primera persona por defecto (la pose sale de la sim). El vuelo de depuración (F1) solo existe en DEV o VITE_TEST.
 const flyAllowed = isDebugFlyAllowed(import.meta.env);
 const rig = new CameraRig(camera, flyAllowed);
-rig.setPreset('ship-side');
-const input = flyAllowed
-  ? new PointerLockInput(canvas, {
-      onKeyPress: (code) => {
-        if (code === 'F1') rig.toggleDebugFly();
-        debugBindings.onKeyPress(code);
-      },
-    })
-  : null;
+// Entrada: el ratón se suma entre ticks en LocalInput; la cámara libre (F1) recibe el mismo ratón por rig.look.
+const local = new LocalInput(() => pointer.pressedKeys);
+const pointer = new PointerLockInput(canvas, {
+  onKeyPress: (code) => {
+    if (code === 'F1') rig.toggleDebugFly();
+    local.onKeyPress(code);
+  },
+  onMouseMove: (dx, dy) => {
+    if (rig.currentMode === 'debugFly') rig.look(dx, dy);
+    else local.onMouseMove(dx, dy);
+  },
+  onReset: () => local.onReset(),
+});
 let debugHud: DebugHud | null = null;
 if (flyAllowed) {
-  // La cámara libre de depuración arranca activa (F1 la alterna).
-  rig.toggleDebugFly();
   installHud(canvas);
   debugHud = new DebugHud(document.body);
 }
@@ -105,7 +113,7 @@ sim.spawnShip({ keelYM: -TUNING.ship.draftM });
 sim.addPlayer({
   id: LOCAL_PLAYER_ID,
   entityId: sim.entityIds.create(),
-  inputSource: debugBindings,
+  inputSource: local,
   cosmetics: [],
   isLocal: true,
 });
@@ -116,6 +124,19 @@ scene.add(shipView.group);
   if (pose) shipView.pushTick(pose, sim.getState().controls);
 }
 
+/** Vista del jugador local en el último tick y en el anterior: la cámara interpola ambos con el mismo alpha que el barco. */
+function readPlayerView(from: PlayerView | null): PlayerView {
+  const p = sim.getState().players.find((q) => q.id === LOCAL_PLAYER_ID);
+  if (!p) throw new Error('readPlayerView: no hay jugador local');
+  const feet = { x: p.localPos.x, y: p.localPos.y, z: p.localPos.z };
+  // Recorrido horizontal acumulado: alimenta el balanceo de cabeza al caminar.
+  const stepM = from ? Math.hypot(feet.x - from.feet.x, feet.z - from.feet.z) : 0;
+  return { feet, yaw: p.yaw, pitch: p.pitch, walkedM: (from?.walkedM ?? 0) + stepM };
+}
+let viewCurr: PlayerView = readPlayerView(null);
+let viewPrev: PlayerView = viewCurr;
+const firstPerson: ViewPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+
 let acc = 0;
 /** Reloj de render (s, del rAF): solo mueve el gualdrapeo de la vela. */
 let renderClockS = 0;
@@ -124,11 +145,13 @@ let ready = false;
 let frames = 0;
 const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0 };
 
-/** Avanza un tick de sim con la entrada del jugador local y guarda la pose del barco para la interpolación. */
+/** Avanza un tick de sim con la entrada del jugador local y guarda la pose del barco y del jugador para la interpolación. */
 function stepOnce(): void {
-  sim.step(new Map([[LOCAL_PLAYER_ID, debugBindings.sample(sim.getState().tick + 1)]]));
+  sim.step(new Map([[LOCAL_PLAYER_ID, local.sample(sim.getState().tick + 1)]]));
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose, sim.getState().controls);
+  viewPrev = viewCurr;
+  viewCurr = readPlayerView(viewCurr);
 }
 
 /** Avanza n ticks y mide el tiempo de sim. */
@@ -158,18 +181,35 @@ function oceanParams(): OceanParams {
   };
 }
 
-/** Dibuja el cielo, el océano y la escena. `alpha` = fracción del tick entre la pose previa y la actual del barco. */
+/**
+ * Dibuja el cielo, el océano y la escena. `alpha` = fracción del tick entre la pose previa y la actual.
+ * El barco y el jugador se interpolan con el MISMO alpha: la cámara = pose del barco ∘ pose local del jugador.
+ */
 function render(alpha: number): void {
   const t0 = performance.now();
+  shipView.update(alpha, renderClockS);
+  // Primera persona: la pose del barco ya está en shipView.group (mismo alpha que la vista del jugador).
+  firstPersonPose(shipView.group, lerpPlayerView(viewPrev, viewCurr, alpha), firstPerson);
+  rig.applyFirstPerson(firstPerson.position, firstPerson.quaternion);
   // La cúpula de cielo sigue a la cámara para que nunca quede atrás del radio de la cúpula.
   sky.mesh.position.copy(camera.position);
-  shipView.update(alpha, renderClockS);
   ocean.update(camera, sim.getState().timeS, oceanParams());
   debugHud?.update(sim.getState().controls);
   renderer.render(scene, camera);
   perf.renderMs = performance.now() - t0;
   frames += 1;
   perf.frames = frames;
+}
+
+/** Pose de cámara y casco del último frame dibujado (solo para medir jitter en pruebas). */
+function renderPose(): RenderPose {
+  const v = (o: THREE.Vector3): [number, number, number] => [o.x, o.y, o.z];
+  const q = (o: THREE.Quaternion): [number, number, number, number] => [o.x, o.y, o.z, o.w];
+  return {
+    frame: frames,
+    camera: { pos: v(camera.position), quat: q(camera.quaternion) },
+    ship: { pos: v(shipView.group.position), quat: q(shipView.group.quaternion) },
+  };
 }
 
 if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
@@ -219,6 +259,9 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     camera(preset) {
       rig.setPreset(preset);
     },
+    renderPose() {
+      return renderPose();
+    },
     look(name) {
       currentLook = name;
       // El look también fija las olas de la sim (calma, nublado, tormenta): océano y barco usan la misma altura.
@@ -246,11 +289,8 @@ function frame(now: number): void {
   const frameDelta = lastNow === null ? 0 : Math.min((now - lastNow) / 1000, MAX_FRAME_DELTA_S);
   lastNow = now;
 
-  if (input) {
-    const mouse = input.consumeMouseDelta();
-    rig.look(mouse.dx, mouse.dy);
-    rig.update(frameDelta, input.pressedKeys);
-  }
+  // El ratón llega por eventos (PointerLockInput). La cámara libre (F1) vuela con las teclas del frame.
+  rig.update(frameDelta, pointer.pressedKeys);
 
   if (!paused) {
     acc += frameDelta;

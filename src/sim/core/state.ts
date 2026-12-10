@@ -6,11 +6,26 @@ export type GamePhase = 'lobby' | 'playing' | 'ended';
 /** Mundo en que está el jugador: la cubierta del barco o el mar (M4.5 añade la transferencia). */
 export type PlayerFrame = 'deck' | 'world';
 
+/** Tipo de interactuable de cubierta (PLAN.md M4.4). */
+export type StationType = 'helm' | 'capstan' | 'ladder' | 'hatch';
+
+/** Puesto que ocupa un jugador (M4.4). Solo el timón y el cabrestante son puestos. */
+export interface StationRef {
+  readonly id: string;
+  readonly type: StationType;
+}
+
 /** Estado de un jugador en la sim (PLAN.md §1.7 y M4.2). Solo datos planos, serializables. */
 export interface PlayerState {
   readonly id: PlayerId;
   /** Mundo donde está el jugador. En M4.2 siempre 'deck'. */
   frame: PlayerFrame;
+  /** Puesto ocupado o null. Mientras hay puesto el jugador queda fijo y su movimiento va al barco (M4.4). */
+  station: StationRef | null;
+  /** Valor de `interact` en el tick anterior (para detectar pulsaciones, M4.4). */
+  interactHeld: boolean;
+  /** Dirección de vela pedida en el tick anterior desde el timón: -1, 0 o 1 (para detectar pulsaciones, M4.4). */
+  helmSailDir: number;
   /** Posición de los pies en coordenadas locales del barco (m). */
   localPos: { x: number; y: number; z: number };
   /** Giro de cámara en yaw (rad). 0 = proa (+z local). */

@@ -21,6 +21,14 @@ export interface WaterPoint {
   z: number;
 }
 
+/** Pose de cámara y del casco tal como quedaron en el último frame dibujado (M4.3, medida de jitter). */
+export interface RenderPose {
+  /** Frames de rAF renderizados hasta esta lectura (para no contar dos veces el mismo frame). */
+  frame: number;
+  camera: { pos: [number, number, number]; quat: [number, number, number, number] };
+  ship: { pos: [number, number, number]; quat: [number, number, number, number] };
+}
+
 /** Contrato de `window.__game`. */
 export interface GameHooks {
   /** true cuando la sim está creada y se ha dibujado el primer frame. */
@@ -40,6 +48,8 @@ export interface GameHooks {
   perf(): PerfSample;
   /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
   camera(preset: CameraPresetName): void;
+  /** Pose de la cámara y del casco del último frame dibujado (M4.3). */
+  renderPose(): RenderPose;
   /** Cambia el look (cielo, sol, niebla, exposición y escala de olas). */
   look(name: LookName): void;
   /** Altura del agua en CPU (waterHeightAt) con el tiempo de la sim, waveScale y windDir actuales. */

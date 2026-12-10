@@ -7,7 +7,7 @@ export const TUNING = {
   spinnerSpeedRadPerS: 0.5,
   /** Gravedad vertical del mundo físico (m/s^2). */
   gravityY: -9.81,
-  /** Cámara de depuración (debugFly, PLAN.md §1.4 y M1.4). */
+  /** Cámara: primera persona (PLAN.md M4.3) y de depuración (debugFly, PLAN.md §1.4 y M1.4). */
   camera: {
     /** Velocidad de vuelo normal (m/s). */
     debugFlySpeedMs: 10,
@@ -15,8 +15,15 @@ export const TUNING = {
     debugFlySpeedFastMs: 40,
     /** Límite de inclinación vertical (grados, ±). */
     pitchLimitDeg: 89,
-    /** Radianes de giro por píxel de ratón con pointer lock. */
-    mouseLookSensitivity: 0.002,
+    /** Radianes de giro por píxel de ratón con pointer lock (M4.3: 0,0022). */
+    mouseLookSensitivity: 0.0022,
+    /** Campo de visión vertical de la cámara en primera persona (grados). */
+    fovDeg: 75,
+    /** Fracción del balanceo (roll) del barco que recibe la cámara en primera persona (comodidad). */
+    rollFactor: 0.5,
+    /** Balanceo de cabeza al caminar: amplitud (m) y recorrido horizontal por ciclo (m). Constantes de render. */
+    headBobM: 0.03,
+    headBobStrideM: 1.2,
   },
   /** Olas Gerstner compartidas por CPU y GPU (PLAN.md §1.7 y §2.2). */
   waves: {
@@ -177,6 +184,22 @@ export const TUNING = {
     deckSlideHeelDeg: 12,
     /** Punto de aparición del jugador en cubierta, local al barco (x, z en m; y = cubierta). */
     spawnLocal: { x: 1.0, z: -4.0 },
+  },
+  /** Interacción y puestos (PLAN.md §2.5 y M4.4). Distancias en m. */
+  interaction: {
+    /** Alcance del rayo desde los ojos del jugador (m). */
+    rangeM: 2.0,
+    /** Altura del punto de mira sobre la cubierta (m). */
+    focusHeightM: 1.2,
+    /** Radio de la zona de cada objeto para el rayo (m). */
+    helmRadiusM: 0.6,
+    capstanRadiusM: 0.6,
+    ladderRadiusM: 0.8,
+    hatchRadiusM: 0.8,
+    /** Distancia del puesto al punto donde se planta el jugador, hacia el centro del barco (m). */
+    standOffsetM: 0.8,
+    /** Un jugador en puesto lo suelta si se aleja de él más de esta distancia (m). */
+    releaseRadiusM: 1.5,
   },
   /** Viento y tormentas (PLAN.md §2.2, M3.1). Ángulos en grados, como en el plan. */
   weather: {

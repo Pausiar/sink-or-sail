@@ -1,22 +1,22 @@
-// Entrada de ratón y teclado para la cámara de depuración.
-// Pointer lock sobre el canvas: click bloquea, Esc suelta (lo hace el navegador).
-// Al perder foco o soltar el bloqueo se limpian las teclas para no dejarlas pegadas.
+// Entrada de ratón y teclado del cliente (DOM). Pointer lock sobre el canvas: click bloquea, Esc suelta (lo hace el navegador).
+// Cada movimiento de ratón con el bloqueo activo se entrega al instante por `onMouseMove`, sin acumular aquí:
+// el acumulado entre ticks lo lleva LocalInput, así ningún movementX/Y se pierde.
+// Al perder foco o soltar el bloqueo se limpian las teclas para no dejarlas pegadas y se avisa con `onReset`.
 
 export interface PointerLockOptions {
   /** Se llama al pulsar una tecla (no en repeticiones). Recibe event.code, p. ej. 'F1'. */
   onKeyPress?: (code: string) => void;
-}
-
-export interface MouseDelta {
-  dx: number;
-  dy: number;
+  /** Se llama con cada evento de ratón mientras el bloqueo está activo (movementX/Y en píxeles). */
+  onMouseMove?: (dx: number, dy: number) => void;
+  /** Se llama al limpiar (cambio de bloqueo, foco o visibilidad): el receptor descarta lo acumulado. */
+  onReset?: () => void;
 }
 
 export class PointerLockInput {
   private readonly keys = new Set<string>();
-  private dx = 0;
-  private dy = 0;
   private readonly onKeyPress: ((code: string) => void) | undefined;
+  private readonly onMouseMove: ((dx: number, dy: number) => void) | undefined;
+  private readonly onReset: (() => void) | undefined;
 
   private readonly handleClick = (): void => {
     if (this.locked) return;
@@ -26,14 +26,13 @@ export class PointerLockInput {
   };
 
   private readonly handleLockChange = (): void => {
-    // Al cambiar el bloqueo descartamos teclas y movimiento acumulado.
+    // Al cambiar el bloqueo descartamos teclas y el movimiento pendiente de quien lo acumula.
     this.clear();
   };
 
   private readonly handleMouseMove = (e: MouseEvent): void => {
     if (!this.locked) return;
-    this.dx += e.movementX;
-    this.dy += e.movementY;
+    this.onMouseMove?.(e.movementX, e.movementY);
   };
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
@@ -55,6 +54,8 @@ export class PointerLockInput {
     options: PointerLockOptions = {},
   ) {
     this.onKeyPress = options.onKeyPress;
+    this.onMouseMove = options.onMouseMove;
+    this.onReset = options.onReset;
     canvas.addEventListener('click', this.handleClick);
     document.addEventListener('pointerlockchange', this.handleLockChange);
     document.addEventListener('mousemove', this.handleMouseMove);
@@ -78,19 +79,10 @@ export class PointerLockInput {
     return this.keys.has(code);
   }
 
-  /** Devuelve el movimiento de ratón acumulado desde la última llamada y lo reinicia. */
-  consumeMouseDelta(): MouseDelta {
-    const delta = { dx: this.dx, dy: this.dy };
-    this.dx = 0;
-    this.dy = 0;
-    return delta;
-  }
-
-  /** Olvida teclas y movimiento pendiente. */
+  /** Olvida teclas pulsadas y avisa al receptor para que descarte su acumulado. */
   clear(): void {
     this.keys.clear();
-    this.dx = 0;
-    this.dy = 0;
+    this.onReset?.();
   }
 
   dispose(): void {

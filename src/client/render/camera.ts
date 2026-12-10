@@ -1,7 +1,9 @@
-// Cámara de depuración (modo debugFly) y presets de posición.
-// La matemática es pura (sin DOM y sin three en runtime) para poder testearla en Node.
-import type { PerspectiveCamera } from 'three';
+// Cámara del cliente: primera persona (pose = barco ∘ jugador, PLAN.md M4.3), vuelo de depuración (F1)
+// y presets de posición. Sin DOM: three se usa solo como matemática (Vector3, Quaternion, Euler),
+// así que todo se testea en Node.
+import { Euler, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { TUNING } from '../../shared/tuning';
+import { clamp, lerp, wrapAngle } from '../../shared/math';
 
 export interface Vec3 {
   x: number;
@@ -129,9 +131,70 @@ export function isDebugFlyAllowed(env: { DEV?: boolean; VITE_TEST?: string }): b
   return env.DEV === true || env.VITE_TEST === '1';
 }
 
-/** Controla la PerspectiveCamera: modo debugFly, presets y mirada con ratón. */
+/** Vista del jugador a pie en un instante: pies en local al barco (m), giro (rad) y recorrido horizontal acumulado (m). */
+export interface PlayerView {
+  feet: Vec3;
+  yaw: number;
+  pitch: number;
+  walkedM: number;
+}
+
+/**
+ * Interpola dos vistas consecutivas (tick previo y actual) con el mismo alpha que la pose del barco.
+ * Nunca mezcla un tick con otro distinto: el llamador pasa siempre (previo, actual, alpha).
+ */
+export function lerpPlayerView(prev: PlayerView, curr: PlayerView, alpha: number): PlayerView {
+  const a = clamp(alpha, 0, 1);
+  return {
+    feet: {
+      x: lerp(prev.feet.x, curr.feet.x, a),
+      y: lerp(prev.feet.y, curr.feet.y, a),
+      z: lerp(prev.feet.z, curr.feet.z, a),
+    },
+    // El giro va por el camino corto (sin saltos al cruzar ±π).
+    yaw: wrapYaw(prev.yaw + wrapAngle(curr.yaw - prev.yaw) * a),
+    pitch: lerp(prev.pitch, curr.pitch, a),
+    walkedM: lerp(prev.walkedM, curr.walkedM, a),
+  };
+}
+
+/** Desplazamiento vertical de la cabeza (m) según el recorrido: un ciclo por zancada (TUNING.camera). */
+export function headBobOffsetM(walkedM: number): number {
+  return TUNING.camera.headBobM * Math.sin((TAU * walkedM) / TUNING.camera.headBobStrideM);
+}
+
+/** Pose de cámara escrita en `position` y `quaternion` (objetos que el llamador reutiliza). */
+export interface ViewPose {
+  position: Vector3;
+  quaternion: Quaternion;
+}
+
+/**
+ * Pose de la cámara en primera persona = pose del barco ∘ vista local del jugador (PLAN.md M4.3).
+ * - Posición: ojos = pies locales + altura de ojos + balanceo de cabeza, pasados a mundo con la pose completa del barco.
+ * - Orientación: el roll del barco se aplica al `rollFactor` (50 %); yaw y pitch del jugador tal cual.
+ * `ship` debe ser la pose del barco interpolada con el mismo alpha que `view`.
+ */
+export function firstPersonPose(
+  ship: { readonly position: Vector3; readonly quaternion: Quaternion },
+  view: PlayerView,
+  out: ViewPose,
+): void {
+  const eyeY = view.feet.y + TUNING.player.eyeHeightM + headBobOffsetM(view.walkedM);
+  out.position.set(view.feet.x, eyeY, view.feet.z).applyQuaternion(ship.quaternion).add(ship.position);
+  // Euler 'YXZ' del barco: x = cabeceo, y = rumbo, z = balanceo alrededor de su eje longitudinal (proa = +z).
+  const e = new Euler().setFromQuaternion(ship.quaternion, 'YXZ');
+  const rolledShip = new Quaternion().setFromEuler(new Euler(e.x, e.y, e.z * TUNING.camera.rollFactor, 'YXZ'));
+  // Vista local: la cámara de three mira a -Z, así que el yaw 0 necesita π para mirar a proa (+z).
+  const viewQ = new Quaternion().setFromEuler(new Euler(view.pitch, view.yaw + Math.PI, 0, 'YXZ'));
+  out.quaternion.copy(rolledShip).multiply(viewQ);
+}
+
+/** Controla la PerspectiveCamera: primera persona, modo debugFly, presets y mirada con ratón. */
 export class CameraRig {
   private mode: CameraMode = 'game';
+  /** true tras setPreset: la cámara queda fija en el preset (capturas) hasta que se alterna F1. */
+  private pinned = false;
   private pos: Vec3 = { x: 0, y: 0, z: 0 };
   private angles: Angles = { yaw: 0, pitch: 0 };
 
@@ -144,6 +207,11 @@ export class CameraRig {
     return this.mode;
   }
 
+  /** true si la cámara está fijada en un preset y no sigue al jugador. */
+  get isPinned(): boolean {
+    return this.pinned;
+  }
+
   get position(): Readonly<Vec3> {
     return this.pos;
   }
@@ -152,15 +220,24 @@ export class CameraRig {
     return this.angles;
   }
 
-  /** Alterna debugFly (tecla F1). Si no está permitido, se queda en 'game'. */
+  /** Alterna debugFly (tecla F1). Si no está permitido, se queda en 'game'. Al alternar se libera el preset. */
   toggleDebugFly(): CameraMode {
     this.mode = this.flyAllowed && this.mode === 'game' ? 'debugFly' : 'game';
+    this.pinned = false;
     return this.mode;
   }
 
-  /** Coloca la cámara en un preset nombrado y la orienta hacia su punto de mira. */
+  /** Aplica la pose de primera persona del frame. No hace nada en debugFly ni con un preset fijado. */
+  applyFirstPerson(position: Vector3, quaternion: Quaternion): void {
+    if (this.mode !== 'game' || this.pinned) return;
+    this.camera.position.copy(position);
+    this.camera.quaternion.copy(quaternion);
+  }
+
+  /** Coloca la cámara en un preset nombrado y la orienta hacia su punto de mira. Fija la cámara (no sigue al jugador). */
   setPreset(name: CameraPresetName): void {
     const preset = CAMERA_PRESETS[name];
+    this.pinned = true;
     this.pos = { ...preset.position };
     const a = anglesToward(preset.position, preset.lookAt);
     this.angles = { yaw: wrapYaw(a.yaw), pitch: clampPitch(a.pitch) };

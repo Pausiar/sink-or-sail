@@ -15,6 +15,7 @@ import type { PlayerSlot } from './players/playerSlot';
 import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity } from './player/playerSystem';
+import { stepStations } from './player/interaction';
 
 /** Estado de la simulación: el estado de juego más los campos de sistemas de prueba y la meteorología. */
 export interface SimulationState extends GameState {
@@ -113,10 +114,13 @@ export class Simulation {
     this.state.timeS = this.state.tick * DT;
     spinnerSystem(this.state, DT);
     this.shipSystem.advanceWind(DT);
+    // Puestos (M4.4): el timón y el cabrestante dan órdenes al barco según quién los ocupa.
+    const orders = stepStations(this.state.players, inputs);
     if (this.ship) {
       const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
       this.ship.applyHydrodynamics((x, z) => waterHeightWorld(env, x, z));
-      const forces = this.shipSystem.step(DT, inputs.values(), this.ship.pose());
+      const frames = [...inputs.values(), ...orders.map((o) => ({ ...emptyInputFrame(), ...o }))];
+      const forces = this.shipSystem.step(DT, frames, this.ship.pose());
       this.ship.applyControlForces(forces);
     }
     this.physics.step();

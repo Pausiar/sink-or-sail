@@ -13,6 +13,15 @@ export interface SimSnapshot {
     linvel: { x: number; y: number; z: number };
     angvel: { x: number; y: number; z: number };
   } | null;
+  /** Jugadores a pie (M4.2): pies en local al barco, giro y estado. */
+  players: {
+    id: number;
+    frame: string;
+    localPos: { x: number; y: number; z: number };
+    yaw: number;
+    pitch: number;
+    grounded: boolean;
+  }[];
   /** Viento, vela, timón, ancla y navegación (M3.5). */
   controls?: {
     wind: { dirRad: number; speed: number };

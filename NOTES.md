@@ -112,3 +112,33 @@
 - M3.5 anclas: `tests/unit/anchor.test.ts` sigue verde con el modelo lineal+cuadrático (frenado ≤ 3 s).
 - M3.5 verificación final: typecheck limpio; purity OK (23 archivos); `npm test` 121/121; `npm run e2e` 7/7 (sailing > 150 m, teclas R/F/X, ship-float, smoke, coherencia de agua). Capturas `captures/M2/*` restauradas con `git checkout --`.
 - M3.5 decisiones pendientes para el coordinador: (1) nudos de 135° y 180° > 1,6 y curva no suave; (2) revisar la tabla polar de §2.3 o la forma de Cdrive para que 90–135° sea suave; (3) el escalado lineal de la polar por viento no está verificado (4 y 12 m/s dan −25 % y −7 %).
+
+## M4.1 y M4.2 (cubierta y jugador a pie)
+- Decisión: constantes de M4 en `tuning.ts` (`TUNING.deck`, `TUNING.player`), porque PLAN.md dice que todo número de diseño vive ahí. Se tocó `tuning.ts`, que no estaba en el encargo. Las dimensiones estructurales (grosores de losa, barandilla, paredes, radio de mástil y poste) son constantes con nombre en `deckWorld.ts`, como en `shipShape.ts`.
+- Decisión: `Simulation.addPlayer` coloca al jugador en cubierta (`TUNING.player.spawnLocal`). No se crea solo al construir la sim, porque los tests existentes llaman a `addPlayer` y rechazan ids repetidos.
+- Decisión: la escotilla es la franja de la escalera (ancho `stairWidthM`); la barandilla de popa tiene un hueco del mismo ancho para la escalera de abordaje. La escalera es una rampa de 40° de 2,8 m de longitud inclinada, con la misma cota que la forma del barco.
+- Decisión: `moveX` positivo es +x (derecha del barco según el comentario de `shipShape.ts`); `yaw` 0 mira a proa (+z).
+- Decisión: deslizamiento en cubierta. La gravedad lateral solo se aplica con escora mayor que 12° y escalada por 0,35 (lectura de PLAN.md §1.7). Por debajo de 12° la cubierta no desliza. La velocidad de deslizamiento se limita a la de carrera.
+- Decisión: el controlador usa el radio de la cápsula como `minWidth` del autostep (el plan no lo fija).
+- Decisión: el término de aceleración del barco (×0,3, §1.7) NO está implementado; queda para M4.5.
+- Decisión: el agachado solo cambia la velocidad (2,0 m/s); la cápsula no cambia de altura.
+- Medido: el controlador deja los pies a su offset (0,02 m) sobre cualquier superficie; los tests lo tienen en cuenta.
+- Medido: `world.step()` es necesario tras crear colisores para que los rayos los vean (sin él los rayos fallan).
+- Medido: el rayo desde (0,3,0) está exactamente en la cubierta; impacta con toi = 0. Se añade el mismo rayo desde (0,3.5,0) (toi 0,5, impacto a y = 3,0).
+- Medido: costura de cubierta. Al cruzar z ≈ -3,07 (entre la losa de popa y la franja de la escotilla) se pierden ~0,008 m en 1 s (caminar da 4,192 m/s, no 4,2).
+- Medido: el jugador en la tormenta (120 s, semilla 11, `storm`): escora máxima 22,3°, altura de los pies entre 3,000 y 3,0205 m, 0 ticks en el aire, 0 ticks fuera del casco.
+- Medido: caminar 5 s hacia proa (desde z = -4, x = 1) para en z = 6,58 por el casco que se cierra en proa: recorre 10,58 m, no 21 m (el barco mide 14 m). Se queda pegado a la barandilla con la holgura del offset (0,0201 m). Criterio cumplido por la rama de la barandilla.
+- PENDIENTE (criterio INCUMPLIDO, reportado): bajar por la escalera a la bodega con W en ≤ 4 s NO se cumple. El jugador se queda en z = -1,25, pies a y = 1,586 (0,39 m por encima del suelo de la bodega, que está a 1,2), y no baja en 4 s. Causa: el techo de la bodega (cara inferior de la losa de cubierta de proa, y = 2,8) deja 1,6 m libres sobre el suelo (1,2), y la cápsula de §2.5 mide 1,8 m. Comprobado: desde el suelo de la bodega en z = 0 subir 0,5 m aplica 0,0 m (techo); en z = -2 (bajo la escotilla) aplica 0,5 m. Soluciones posibles (decisión del coordinador): bajar `SHIP_SHAPE.hold.floorY` 0,2 m (cambia `shipShape.ts`, datos de M2) o aumentar la altura de bodega; o reducir la cápsula, pero §2.5 fija 1,8 m. No se ha cambiado la forma del barco.
+- Desviación del encargo: la aceptación de M4.2 "21 m ±1" no es alcanzable en un barco de 14 m; el criterio se cumple por la rama de la barandilla.
+- Tests: `tests/unit/deckWorld.test.ts` 9/9; `tests/unit/character.test.ts` 9/10 (falla solo la escalera). Cada test de personaje usa su propio `DeckWorld`: compartirlo deja personajes de tests anteriores como colisores.
+
+## M4.2 RESUELTO: altura de bodega (decisión 1 del coordinador)
+- Cambio: `TUNING.ship.holdHeightM` 1,8 → 2,2 m. `floorY` pasa de 1,2 a 0,8 m (derivado de `shipShape.ts`). Libre bajo la losa de cubierta: 1,6 → 2,0 m (≥ 1,8 m de la cápsula).
+- Causa del bloqueo, comprobada: el borde de la losa de proa empezaba justo en el pie de la rampa. Con los pies entre 1,0 y 1,8 m la cabeza tocaba ese borde antes de llegar al suelo. Solución: `DECK_LAYOUT.hatchZToM` se alarga `capsuleRadiusM + characterOffsetM` (0,32 m) más allá del pie de la rampa. Es un cambio de `deckWorld.ts`, derivado de la forma del barco; la forma de la escalera (40°, 3,4 m de recorrido inclinado) no cambia.
+- Escalera (criterio): bajar con W desde la cubierta a la bodega en 0,833 s (50 ticks), pies a y = 0,820 m (suelo 0,80 + offset 0,02), z = -0,507. Sigue en ≤ 4 s.
+- Vista (`src/client/render/views/shipView.ts`): la escotilla dibujada usa ahora los límites de `DECK_LAYOUT` (antes `stair.zM ± 0,4`, que no coincidía con la rampa física). Solo cambia la vista; la sim no.
+- M2 antes/después (mismos escenarios que `floating.test.ts`, medidos con script): (a) calado tras 20 s 1,6092 → 1,6092 m; (b) escora tras 15 s 0,0088° → 0,0088°; (c) tormenta 120 s: escora máx 22,32° → 22,32°, centro entre −1,5605 y +2,5883 m → sin cambio; (d) hundimiento con 3000 kg 0,0563 → 0,0563 m. Ningún valor de M2 cambia a 4 decimales; los rangos del test se mantienen sin tocar.
+- `shipShape.test.ts`: el valor de `hold.heightM` (1,8 fijo en el test) pasa a `TUNING.ship.holdHeightM`, y se añade la comprobación de altura libre ≥ capsuleHeightM. Es un dato de diseño, no un criterio físico.
+- E2E: ship-float calado 1,534 m (sin cambio); sim 0,210 ms/tick (antes 0,228, ruido de medida).
+- Erratas aceptadas (también en PLAN.md, Erratas): (1) «caminar 5 s» no puede recorrer 21 m en un barco de 14 m; el criterio válido es parar en la barandilla de proa (medido 10,58 m, holgura 0,0201 m). (2) bodega de 2,2 m (ver arriba).
+- Los tests de la escalera y del personaje ya no tienen errores: `npm test` 140/140.

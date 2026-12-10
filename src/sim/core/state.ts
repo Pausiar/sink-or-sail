@@ -3,9 +3,24 @@ import type { PlayerId } from '../../shared/types';
 /** Fase de la partida. Se ampliará en hitos posteriores. */
 export type GamePhase = 'lobby' | 'playing' | 'ended';
 
-/** Estado mínimo de un jugador en la sim. */
+/** Mundo en que está el jugador: la cubierta del barco o el mar (M4.5 añade la transferencia). */
+export type PlayerFrame = 'deck' | 'world';
+
+/** Estado de un jugador en la sim (PLAN.md §1.7 y M4.2). Solo datos planos, serializables. */
 export interface PlayerState {
   readonly id: PlayerId;
+  /** Mundo donde está el jugador. En M4.2 siempre 'deck'. */
+  frame: PlayerFrame;
+  /** Posición de los pies en coordenadas locales del barco (m). */
+  localPos: { x: number; y: number; z: number };
+  /** Giro de cámara en yaw (rad). 0 = proa (+z local). */
+  yaw: number;
+  /** Inclinación de cámara (rad). */
+  pitch: number;
+  /** Velocidad debida a la gravedad local y al deslizamiento en cubierta (m/s, local). */
+  vel: { x: number; y: number; z: number };
+  /** true si el jugador tocó suelo en el último tick. */
+  grounded: boolean;
 }
 
 /** Pose y velocidades del barco en coordenadas del mundo (m, m/s, rad/s). */

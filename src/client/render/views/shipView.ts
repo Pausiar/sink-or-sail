@@ -11,6 +11,7 @@ import {
   type ShipBox,
   type ShipVec3,
 } from '../../../sim/ship/shipShape';
+import { DECK_LAYOUT } from '../../../sim/physics/deckWorld';
 import { createShipMaterials, disposeShipMaterials, type ShipMaterials } from '../materials';
 import type { ShipControlsState } from '../../../sim/ship/shipSystem';
 import { SailView } from './sailView';
@@ -74,9 +75,10 @@ interface V {
 
 const HALF_LEN = SHIP_SHAPE.lengthM / 2;
 const DECK_Y = SHIP_SHAPE.deckY;
-const HATCH_HALF_W = SHIP_SHAPE.stair.widthM / 2;
-const HATCH_Z0 = SHIP_SHAPE.stair.zM - HATCH_HALF_W;
-const HATCH_Z1 = SHIP_SHAPE.stair.zM + HATCH_HALF_W;
+// Escotilla = la del mundo de cubierta de la sim (M4.1), para que la vista y la física coincidan.
+const HATCH_HALF_W = DECK_LAYOUT.hatchHalfWidthM;
+const HATCH_Z0 = DECK_LAYOUT.hatchZFromM;
+const HATCH_Z1 = DECK_LAYOUT.hatchZToM;
 
 const UP: V = { x: 0, y: 1, z: 0 };
 const RIGHT: V = { x: 1, y: 0, z: 0 };

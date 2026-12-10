@@ -73,7 +73,8 @@ export const TUNING = {
     /** Bodega: eslora, manga, altura bajo cubierta (m). Centrada en la eslora. */
     holdLengthM: 9,
     holdWidthM: 3.4,
-    holdHeightM: 1.8,
+    /** Altura de la bodega desde la cubierta hasta el suelo (m). 2,2 m: con la losa de cubierta de 0,2 m deja 2,0 m libres para la cápsula de 1,8 m (ver NOTES.md, M4.2). */
+    holdHeightM: 2.2,
     /** Mástil: altura sobre cubierta (m) y posición longitudinal (m, + proa). */
     mastHeightM: 11,
     mastZM: 1,
@@ -145,6 +146,37 @@ export const TUNING = {
     dragAngNmsPerRad: 100000,
     /** Arrastre angular solo en guiñada (eje vertical, N·m·s/rad). Calibra el diámetro de giro (M3.5); roll y pitch siguen en dragAngNmsPerRad. */
     dragAngYawNmsPerRad: 50000,
+  },
+  /** Cubierta y bodega (PLAN.md §1.7 y M4.1). */
+  deck: {
+    /** Altura de la barandilla sobre la cubierta (m). */
+    railHeightM: 1.0,
+    /** Ángulo de la escalera de cubierta a bodega, tratada como rampa (grados). */
+    stairAngleDeg: 40,
+  },
+  /** Jugador a pie (PLAN.md §2.5 y M4.2). Velocidades en m/s, longitudes en m. */
+  player: {
+    /** Caminar, correr y agachado. */
+    walkSpeedMs: 4.2,
+    sprintSpeedMs: 6.5,
+    crouchSpeedMs: 2.0,
+    /** Altura del salto (m); la velocidad inicial sale de sqrt(2 g h). */
+    jumpHeightM: 1.1,
+    /** Altura de los ojos sobre los pies (m). */
+    eyeHeightM: 1.65,
+    /** Cápsula del jugador: radio y altura total (m). */
+    capsuleRadiusM: 0.3,
+    capsuleHeightM: 1.8,
+    /** Controlador de personaje: separación, escalón, enganche al suelo (m) y pendiente máxima (grados). */
+    characterOffsetM: 0.02,
+    stepHeightM: 0.35,
+    snapToGroundM: 0.3,
+    maxSlopeDeg: 45,
+    /** Gravedad lateral en cubierta: factor aplicado solo con escora mayor que deckSlideHeelDeg (PLAN.md §1.7). */
+    deckSlideFactor: 0.35,
+    deckSlideHeelDeg: 12,
+    /** Punto de aparición del jugador en cubierta, local al barco (x, z en m; y = cubierta). */
+    spawnLocal: { x: 1.0, z: -4.0 },
   },
   /** Viento y tormentas (PLAN.md §2.2, M3.1). Ángulos en grados, como en el plan. */
   weather: {

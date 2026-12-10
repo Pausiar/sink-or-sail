@@ -6,13 +6,15 @@ import { DT } from './core/clock';
 import { EntityIds } from './core/entityIds';
 import { EventBus } from './core/events';
 import { type GameState, createInitialState, hashState } from './core/state';
+import { DeckWorld } from './physics/deckWorld';
 import { PhysicsWorld, initRapier } from './physics/physicsWorld';
 import { ShipBody, type ShipSpawnOptions } from './physics/shipBody';
 import { waterHeightWorld } from './physics/waterQuery';
-import type { PlayerInputFrame } from './players/inputFrame';
+import { emptyInputFrame, type PlayerInputFrame } from './players/inputFrame';
 import type { PlayerSlot } from './players/playerSlot';
 import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
+import { PlayerSystem, localGravity } from './player/playerSystem';
 
 /** Estado de la simulación: el estado de juego más los campos de sistemas de prueba y la meteorología. */
 export interface SimulationState extends GameState {
@@ -35,6 +37,9 @@ function spinnerSystem(state: SimulationState, dt: number): void {
 export class Simulation {
   private readonly state: SimulationState;
   private readonly physics: PhysicsWorld;
+  /** Mundo de cubierta (coordenadas locales del barco, M4.1) y sistema de jugadores a pie (M4.2). */
+  private readonly deck: DeckWorld;
+  private readonly playerSystem: PlayerSystem;
   private readonly bus = new EventBus<AnchorEvent>();
   private readonly shipSystem: ShipSystem;
   private ship: ShipBody | null = null;
@@ -51,6 +56,8 @@ export class Simulation {
       controls: this.shipSystem.snapshot(null),
     };
     this.physics = new PhysicsWorld();
+    this.deck = DeckWorld.create();
+    this.playerSystem = new PlayerSystem(this.deck);
   }
 
   /** Fija la meteorología de las olas (multiplicador de amplitud y dirección del viento, rad). */
@@ -78,13 +85,13 @@ export class Simulation {
     return new Simulation(seed);
   }
 
-  /** Registra un jugador. Los sistemas de jugador llegarán en hitos posteriores. */
+  /** Registra un jugador y lo coloca en cubierta (M4.2). */
   addPlayer(slot: PlayerSlot): void {
     if (this.slots.has(slot.id)) {
       throw new Error(`addPlayer: el jugador ${slot.id} ya existe`);
     }
     this.slots.set(slot.id, slot);
-    this.state.players.push({ id: slot.id });
+    this.state.players.push(this.playerSystem.spawnOnDeck(slot.id));
   }
 
   /** Crea el barco en el mundo físico (una vez) y publica su pose en el estado. */
@@ -115,6 +122,11 @@ export class Simulation {
     this.physics.step();
     if (this.ship) this.state.ship = this.ship.pose();
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
+    // Jugadores a pie: la gravedad local sale de la orientación del barco ya integrada en este tick.
+    const gravity = localGravity(this.state.ship?.quat ?? null);
+    for (const p of this.state.players) {
+      this.playerSystem.step(p, inputs.get(p.id) ?? emptyInputFrame(), gravity);
+    }
   }
 
   /** Eventos emitidos desde la última llamada (p. ej. AnchorDropped, ShipJolt). */

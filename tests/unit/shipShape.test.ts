@@ -112,7 +112,9 @@ describe('shipShape: cubierta y elementos', () => {
     const h = SHIP_SHAPE.hold;
     expect(h.lengthM).toBe(9);
     expect(h.widthM).toBe(3.4);
-    expect(h.heightM).toBe(1.8);
+    expect(h.heightM).toBe(S.holdHeightM);
+    // Libre bajo la losa de cubierta (0,2 m) >= altura de la cápsula del jugador (M4.2).
+    expect(DECK - 0.2 - h.floorY).toBeGreaterThanOrEqual(TUNING.player.capsuleHeightM);
     expect(h.topY).toBeCloseTo(DECK, 9);
     for (const z of [h.centerZM - h.lengthM / 2, h.centerZM + h.lengthM / 2]) {
       expect(hullHalfWidthAt(h.topY, z)).toBeGreaterThanOrEqual(h.widthM / 2);

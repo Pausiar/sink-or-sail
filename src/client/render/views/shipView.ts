@@ -382,16 +382,18 @@ function addHold(b: MeshBuilder, tableBox: MeshBuilder): void {
   tableBox.box({ x: pmin.x, y: pmin.y, z: pmax.z - wt }, { x: pmax.x, y: pmax.y, z: pmax.z });
 }
 
-/** Timón (pala y caña) en popa, sobre la cubierta. */
-function addRudder(b: MeshBuilder): void {
+/** Poste del timón (eje de giro de la pala y la caña) en coordenadas del barco (m). Caña a la altura de la rueda. */
+export function rudderPivotLocal(): ShipVec3 {
   const r = SHIP_SHAPE.rudder;
-  const bladeH = r.y - DECK_Y;
+  return { x: r.x, y: r.y, z: r.z };
+}
+
+/** Timón (pala y caña) en popa. Coordenadas relativas al poste (`rudderPivotLocal`): la caña sale hacia proa. */
+function addRudder(b: MeshBuilder): void {
+  const bladeH = rudderPivotLocal().y - DECK_Y;
+  b.boxAt({ x: 0, y: -bladeH / 2, z: 0 }, [SHIP_LOOK.bladeThicknessM, bladeH, SHIP_LOOK.bladeDepthM]);
   b.boxAt(
-    { x: 0, y: DECK_Y + bladeH / 2, z: r.z },
-    [SHIP_LOOK.bladeThicknessM, bladeH, SHIP_LOOK.bladeDepthM],
-  );
-  b.boxAt(
-    { x: 0, y: r.y, z: r.z + SHIP_LOOK.tillerLengthM / 2 },
+    { x: 0, y: 0, z: SHIP_LOOK.tillerLengthM / 2 },
     [SHIP_LOOK.tillerThicknessM, SHIP_LOOK.tillerThicknessM, SHIP_LOOK.tillerLengthM],
   );
 }
@@ -414,6 +416,8 @@ export class ShipView {
   private controls: ShipControlsState | null = null;
   /** Vela mayor (botavara incluida). Se crea en `buildRig`. */
   private sail!: SailView;
+  /** Pivote de pala y caña: gira con el ángulo de la rueda (M4.6). */
+  private readonly rudderPivot: THREE.Group;
 
   constructor(materials?: ShipMaterials) {
     this.materials = materials ?? createShipMaterials();
@@ -424,8 +428,19 @@ export class ShipView {
 
     const hull = new MeshBuilder();
     addHull(hull, zs);
-    addRudder(hull);
     this.addMesh(hull.toGeometry(), m.hull);
+
+    // Pala y caña en un pivote sobre el poste: la caña se gira con el ángulo de la rueda (`update`).
+    this.rudderPivot = new THREE.Group();
+    this.rudderPivot.name = 'rudder';
+    const pivot = rudderPivotLocal();
+    this.rudderPivot.position.set(pivot.x, pivot.y, pivot.z);
+    const rudder = new MeshBuilder();
+    addRudder(rudder);
+    const rudderGeo = rudder.toGeometry();
+    this.rudderPivot.add(new THREE.Mesh(rudderGeo, m.hull));
+    this.geometries.push(rudderGeo);
+    this.group.add(this.rudderPivot);
 
     const deck = new MeshBuilder(true);
     const coaming = new MeshBuilder(true);
@@ -522,7 +537,11 @@ export class ShipView {
   update(alpha: number, renderTimeS: number): void {
     const cur = this.currPose;
     if (!cur) return;
-    if (this.controls) this.sail.update(this.controls, renderTimeS);
+    if (this.controls) {
+      this.sail.update(this.controls, renderTimeS);
+      // Caña y pala: rotación alrededor de +y; el ángulo es el de la sim (sin interpolar: la rueda da 60°/s).
+      this.rudderPivot.rotation.y = this.controls.rudderAngleRad;
+    }
     const prev = this.prevPose ?? cur;
     const a = Math.min(1, Math.max(0, alpha));
     this.prevP.set(prev.pos.x, prev.pos.y, prev.pos.z);

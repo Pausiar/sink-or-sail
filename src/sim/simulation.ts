@@ -14,7 +14,7 @@ import { emptyInputFrame, type PlayerInputFrame } from './players/inputFrame';
 import type { PlayerSlot } from './players/playerSlot';
 import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
-import { PlayerSystem, localGravity, type SeaContext } from './player/playerSystem';
+import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
 import { stepStations } from './player/interaction';
 
 /** Estado de la simulación: el estado de juego más los campos de sistemas de prueba y la meteorología. */
@@ -103,6 +103,13 @@ export class Simulation {
     }
     this.slots.set(slot.id, slot);
     this.state.players.push(this.playerSystem.spawnOnDeck(slot.id));
+  }
+
+  /** Coloca a un jugador en una pose (solo pruebas y capturas, M4.6). Ver `PlayerSystem.place`. */
+  placePlayer(id: PlayerId, pose: PlacePose): void {
+    const p = this.state.players.find((q) => q.id === id);
+    if (!p) throw new Error(`placePlayer: no hay jugador ${id}`);
+    this.playerSystem.place(p, pose);
   }
 
   /** Crea el barco en el mundo físico (una vez) y publica su pose en el estado. */

@@ -13,6 +13,8 @@ export class LocalInput implements InputSource {
   private mouseDy = 0;
   /** Hay un salto pedido por Espacio que aún no se ha entregado a la sim. */
   private jumpPending = false;
+  /** Hay una pulsación de E que aún no se ha entregado a la sim (puestos, escala de abordaje; M4.6). */
+  private interactPending = false;
   private readonly bindings: DebugBindings;
 
   /** `held` devuelve los códigos de tecla (event.code) pulsados ahora mismo. */
@@ -38,6 +40,7 @@ export class LocalInput implements InputSource {
   /** Registra una pulsación nueva (sin repeticiones automáticas del teclado). */
   onKeyPress(code: string): void {
     if (code === 'Space') this.jumpPending = true;
+    if (code === 'KeyE') this.interactPending = true;
     this.bindings.onKeyPress(code);
   }
 
@@ -53,6 +56,9 @@ export class LocalInput implements InputSource {
     frame.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     frame.jump = this.jumpPending;
     this.jumpPending = false;
+    // E: una pulsación = un tick con interact (la sim detecta el flanco con interactHeld). Así una pulsación corta no se pierde.
+    frame.interact = this.interactPending;
+    this.interactPending = false;
     // Mover el ratón a la derecha (dx > 0) gira a la derecha: el yaw disminuye (ver rightVector en camera.ts).
     // Mover hacia abajo (dy > 0) mira hacia abajo: el pitch disminuye.
     frame.lookYawDelta = -this.mouseDx * this.sensitivity;

@@ -19,6 +19,8 @@ import { createSceneLights } from './render/lighting';
 import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
 import { ShipView } from './render/views/shipView';
+import { type HandsMode, PlayerHandsView } from './render/views/playerHandsView';
+import { interactPrompt, PlayerHud } from './ui/hud';
 import { PointerLockInput } from './input/pointerLock';
 import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
@@ -58,6 +60,9 @@ applyLookPreset(currentLook, scene, lookObjects);
 
 const ocean = new Ocean();
 scene.add(ocean.mesh);
+// Manos del jugador: escena propia, dibujada tras limpiar la profundidad (ver playerHandsView.ts).
+const hands = new PlayerHandsView();
+const hud = new PlayerHud(document.body);
 
 /** Jugador local: el que controla el teclado y el ratón de esta pestaña (M3.5 y M4.3). */
 const LOCAL_PLAYER_ID: PlayerId = 0;
@@ -200,7 +205,25 @@ function render(alpha: number): void {
   sky.mesh.position.copy(camera.position);
   ocean.update(camera, sim.getState().timeS, oceanParams());
   debugHud?.update(sim.getState().controls);
+  // HUD y manos solo en primera persona: en vuelo libre (F1) o con un preset fijado la cámara no es la del jugador.
+  const st = sim.getState();
+  const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
+  const firstPersonActive = rig.currentMode === 'game' && !rig.isPinned && me !== undefined;
+  hud.setActive(firstPersonActive);
   renderer.render(scene, camera);
+  if (firstPersonActive && me) {
+    const mode: HandsMode = me.station?.type === 'helm' ? 'helm' : me.frame === 'world' ? 'swim' : 'idle';
+    hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship));
+    hands.update(
+      { mode, walkedM: view.walkedM, renderTimeS: renderClockS, rudderAngleRad: st.controls?.rudderAngleRad ?? 0 },
+      camera,
+      shipView.group,
+    );
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(hands.scene, camera);
+    renderer.autoClear = true;
+  }
   perf.renderMs = performance.now() - t0;
   frames += 1;
   perf.frames = frames;
@@ -266,6 +289,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     camera(preset) {
       rig.setPreset(preset);
+    },
+    placePlayer(pose) {
+      sim.placePlayer(LOCAL_PLAYER_ID, pose);
+      // Un salto de sitio no se interpola: la vista previa es la nueva.
+      viewCurr = readPlayerView(null);
+      viewPrev = viewCurr;
     },
     renderPose() {
       return renderPose();

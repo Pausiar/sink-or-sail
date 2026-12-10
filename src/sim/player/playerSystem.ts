@@ -40,6 +40,14 @@ export function localGravity(shipQuat: Quat | null): Vec3 {
   return rotateByQuat(inverse, down);
 }
 
+/** Pose para `PlayerSystem.place`: marco, pies (m, locales al barco en 'deck' o del mundo en 'world') y mirada. */
+export interface PlacePose {
+  readonly frame: 'deck' | 'world';
+  readonly feet: Vec3;
+  readonly yaw: number;
+  readonly pitch: number;
+}
+
 /** Contexto del mar que necesitan los jugador en el mundo 'world' (y el paso de cubierta al mar). */
 export interface SeaContext {
   /** Pose del barco en este tick (null si no hay barco). */
@@ -187,6 +195,33 @@ export class PlayerSystem {
 
     // Por encima de la borda o fuera de la eslora: el jugador cae al mar (M4.5, §1.7).
     if (isOffDeck(p.localPos)) this.enterSea(p, handle, requireContext(sea));
+  }
+
+  /**
+   * Coloca al jugador en un punto (solo pruebas y capturas, PLAN.md M4.6): recrea su personaje físico en el marco
+   * indicado y limpia puesto, subida y velocidades. El resto de la sim sigue igual.
+   */
+  place(p: PlayerState, pose: PlacePose): void {
+    const handle = this.handles.get(p.id);
+    if (!handle) throw new Error(`place: el jugador ${p.id} no tiene personaje`);
+    removeCharacter(handle);
+    if (pose.frame === 'deck') {
+      this.handles.set(p.id, createCharacter(this.deck, pose.feet));
+      p.localPos = { ...pose.feet };
+    } else {
+      this.handles.set(p.id, createSeaCharacter(this.requireSeaWorld(), pose.feet));
+      p.worldPos = { ...pose.feet };
+    }
+    p.frame = pose.frame;
+    p.yaw = pose.yaw;
+    p.pitch = pose.pitch;
+    p.station = null;
+    p.climb = null;
+    p.interactHeld = false;
+    p.helmSailDir = 0;
+    p.vel = { x: 0, y: 0, z: 0 };
+    p.worldVel = { x: 0, y: 0, z: 0 };
+    p.grounded = pose.frame === 'deck';
   }
 
   /** Cubierta → mar: la cápsula se destruye en cubierta y se crea en el mar, en el mismo tick. */

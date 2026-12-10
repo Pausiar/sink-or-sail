@@ -97,3 +97,17 @@ describe('teclado (M4.3)', () => {
     expect(f.anchorToggle).toBe(true);
   });
 });
+
+describe('E como interacción (M4.6)', () => {
+  it('una pulsación de E dura exactamente un tick aunque se suelte antes del siguiente', () => {
+    const input = new LocalInput(keysOf());
+    input.onKeyPress('KeyE');
+    expect(input.sample(1).interact).toBe(true);
+    expect(input.sample(2).interact).toBe(false);
+  });
+
+  it('sin pulsación, E no marca interact', () => {
+    const input = new LocalInput(keysOf());
+    expect(input.sample(1).interact).toBe(false);
+  });
+});

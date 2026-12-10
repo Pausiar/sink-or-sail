@@ -159,3 +159,13 @@
 - Medido jitter (barco a 4,75 m/s con viento 8 m/s y vela al 100 %, jugador quieto, 105 frames en vivo): segunda diferencia pico 5,2e-14 m (criterio ≤ 0,01 m).
 - Medido con defecto plantado (cámara con la pose del barco sin interpolar, revertido después): pico 2,6e-4 m. La medida lo detecta, pero ese pico queda por debajo del umbral de 0,01 m, así que el umbral no atrapa este defecto.
 - Interfaz: `localInput.sample` consume el ratón acumulado en cada tick; `pointerLock.ts` ya no acumula, solo emite eventos.
+
+## M4.6 (manos y mira)
+- Decisión: E no llegaba nunca a la sim (`localInput.ts` no fijaba `interact`); los puestos y la escala solo funcionaban con ScriptedInput. Ahora una pulsación de E es un tick con `interact` (la sim detecta el flanco). Prueba: `tests/unit/localInput.test.ts`.
+- Decisión: el texto de interacción (`src/client/ui/hud.ts`, `interactPrompt`) usa `pickInteractable` y `ladderInReachFromSea` de la sim, sin geometría propia. En cubierta no se anuncia la escotilla ni la escala (sin acción en M4); desde el mar, "E: Subir" si la escala está a alcance.
+- Decisión: las manos son una escena propia dibujada tras `clearDepth`, en un grupo raíz con la pose de la cámara de cada frame (sin retraso). Solo se muestran en primera persona (ni F1 ni con preset fijado).
+- Decisión: la caña del timón gira con `rudderAngleRad` (pivote en `shipView.ts`; antes era fija). El signo visual no está comprobado frente a la fuerza del agua.
+- Decisión: `__game.placePlayer` (solo DEV o VITE_TEST) → `Simulation.placePlayer` → `PlayerSystem.place`: recrea el personaje físico en el marco indicado. Lo usan solo las capturas de M4.
+- Limitación: la caña (1 m desde el poste) termina a unos 0,2 m del punto donde se planta el jugador. En primera persona se ve delante del ojo, pero el cuerpo del jugador la atraviesa (no se ve en primera persona).
+- Pendiente: la bodega solo recibe luz por la escotilla; la escalera se distingue mal en `captures/M4/hold.png`. Sin tocar la iluminación (afectaría a las capturas de M2).
+- Pendiente: `captures/M2/*` cambian en cada `npm run e2e` (la semilla sale de `Math.random` en `main.ts`); dos ejecuciones del mismo código no dan la misma imagen. Restaurar con `git checkout -- captures/M2`.

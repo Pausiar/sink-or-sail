@@ -14,6 +14,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { CHROMIUM_ARGS, chromiumExecutable } from '../tests/e2e/helpers/launch';
+import { SHIP_SHAPE } from '../src/sim/ship/shipShape';
+import { TUNING } from '../src/shared/tuning';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LOOKS = ['clear', 'overcast', 'storm', 'dusk'] as const;
@@ -44,6 +46,13 @@ const SAIL_SCENES: readonly SailScene[] = [
   // Cubierta, desde popa, con la vela al 100 %.
   { name: 'deck', windDirRad: Math.PI, raisePresses: 4, camera: 'ship-deck' },
 ];
+
+/** Escenas a pie (M4.6): cada una carga la página de nuevo; el jugador local se coloca en una pose (placePlayer). */
+const HELM_TILLER_TICKS = 40;
+const SWIM_TICKS = 20;
+const HOLD_FLOOR_Y_M = SHIP_SHAPE.hold.floorY;
+/** Mirada hacia babor del barco (−x): el casco queda delante del jugador que nada en estribor. */
+const YAW_TOWARD_HULL = -Math.PI / 2;
 
 /** Lee `--milestone <id>` (p. ej. M1) de los argumentos. */
 function parseMilestone(argv: readonly string[]): string {
@@ -190,6 +199,99 @@ async function captureSailScenes(browser: Browser, baseUrl: string, outDir: stri
   await probe.close();
 }
 
+/** Escenas de manos y mira (M4.6): captures/M4/{deck,helm,hold,swim}.png. Entrada real (teclas) donde se puede. */
+async function captureHandScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const shot = async (name: string, page: Page): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    console.log(`${name}: ${file}${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+  };
+  const open = async (): Promise<Page> => {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, {
+      timeout: READY_TIMEOUT_MS,
+      polling: 100,
+    });
+    await page.evaluate(() => window.__game?.pause());
+    return page;
+  };
+  const place = async (page: Page, pose: Parameters<NonNullable<Window['__game']>['placePlayer']>[0]): Promise<void> => {
+    await page.evaluate((p) => window.__game?.placePlayer(p), pose);
+  };
+  const deckY = SHIP_SHAPE.deckY;
+
+  // Cubierta: en el spawn, mirando a proa, con la vela izada al 100 %.
+  {
+    const page = await open();
+    await page.evaluate(
+      ([dir, speed]) => {
+        window.__game?.setWind(dir, speed);
+        window.__game?.debugDirectControl(true);
+      },
+      [Math.PI, 8] as const,
+    );
+    for (let i = 0; i < 4; i++) await page.keyboard.press('KeyR');
+    await page.evaluate((n) => window.__game?.step(n), 240);
+    await page.evaluate(() => window.__game?.debugDirectControl(false));
+    await shot('deck', page);
+    await page.close();
+  }
+
+  // Timón: plantado frente a la caña, mirando a popa, E para ocuparlo y D para girar la rueda.
+  {
+    const page = await open();
+    const helm = SHIP_SHAPE.rudder;
+    await place(page, {
+      frame: 'deck',
+      feet: { x: 0, y: deckY, z: helm.z + TUNING.interaction.standOffsetM },
+      yaw: Math.PI,
+      // Mirando a la caña: las manos van a unos 40 ° bajo el eje de la vista, así que la cámara baja unos 35 °.
+      pitch: -0.6,
+    });
+    await page.keyboard.press('KeyE');
+    await page.evaluate((n) => window.__game?.step(n), 2);
+    await page.keyboard.down('KeyD');
+    await page.evaluate((n) => window.__game?.step(n), HELM_TILLER_TICKS);
+    await page.keyboard.up('KeyD');
+    await page.evaluate((n) => window.__game?.step(n), 2);
+    await shot('helm', page);
+    await page.close();
+  }
+
+  // Bodega: en el suelo, a proa de la escalera, mirando a popa hacia ella.
+  {
+    const page = await open();
+    // Más a proa que la escalera (sube hacia popa), mirando a popa hacia ella.
+    await place(page, { frame: 'deck', feet: { x: 0, y: HOLD_FLOOR_Y_M, z: 1.0 }, yaw: Math.PI, pitch: 0.05 });
+    await page.evaluate((n) => window.__game?.step(n), 2);
+    await shot('hold', page);
+    await page.close();
+  }
+
+  // Nado: en el agua junto al costado de estribor, mirando al casco, brazadas en curso.
+  {
+    const page = await open();
+    await place(page, {
+      frame: 'world',
+      feet: { x: 4.0, y: -1.0, z: 0 },
+      yaw: YAW_TOWARD_HULL,
+      pitch: -0.05,
+    });
+    await page.keyboard.down('KeyW');
+    await page.evaluate((n) => window.__game?.step(n), SWIM_TICKS);
+    await page.keyboard.up('KeyW');
+    await page.evaluate((n) => window.__game?.step(n), 2);
+    await shot('swim', page);
+    await page.close();
+  }
+  await probe.close();
+}
+
 async function main(): Promise<void> {
   const milestone = parseMilestone(process.argv.slice(2));
   const outDir = resolve(ROOT, 'captures', milestone);
@@ -221,6 +323,8 @@ async function main(): Promise<void> {
     mkdirSync(outDir, { recursive: true });
     if (milestone === 'M3') {
       await captureSailScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M4') {
+      await captureHandScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

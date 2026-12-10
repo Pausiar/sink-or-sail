@@ -50,6 +50,8 @@ export interface GameHooks {
   perf(): PerfSample;
   /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
   camera(preset: CameraPresetName): void;
+  /** Coloca al jugador local en una pose (solo capturas, M4.6). Pies en el marco indicado; la vista no interpola el salto. */
+  placePlayer(pose: { frame: 'deck' | 'world'; feet: { x: number; y: number; z: number }; yaw: number; pitch: number }): void;
   /** Pose de la cámara y del casco del último frame dibujado (M4.3). */
   renderPose(): RenderPose;
   /** Cambia el look (cielo, sol, niebla, exposición y escala de olas). */

@@ -315,4 +315,103 @@ export const TUNING = {
     /** Aceleración a partir de la cual el tirón del ancla emite ShipJolt (m/s²). */
     joltAccelThresholdMs2: 2,
   },
+  /** Mundo por semilla (PLAN.md §2.1, M5.1). Lo usa src/sim/world/worldGen.ts. */
+  world: {
+    /** Radio del disco de mar (m). */
+    radiusM: 3000,
+    /** Salida: (0, startZM), proa hacia +Z (m). */
+    startZM: -2100,
+    /** Puerto: (±U(0, portLateralMaxM), portZM) (m). */
+    portZM: 2100,
+    portLateralMaxM: 600,
+    /** Islas por tipo (§2.1: 6 pequeñas, 5 medianas, 3 grandes). */
+    islandCount: { small: 6, medium: 5, large: 3 },
+    /** Radio de cada tipo de isla, uniforme en [min, max] (m). */
+    islandRadiusM: { small: [35, 60], medium: [70, 110], large: [120, 170] },
+    /** Distancia mínima entre centros de islas (m). */
+    islandMinSepM: 380,
+    /** Distancia mínima del centro de una isla a la salida o al puerto (m). */
+    islandMinFromEndsM: 300,
+    /** Distancia mínima de cualquier isla o roca al borde de la salida (m). */
+    startClearM: 250,
+    /** Una isla cumple |centro| + radio <= islandMaxAbsM (m). */
+    islandMaxAbsM: 2700,
+    /** Islas del pasillo: se colocan junto a la recta salida-puerto. */
+    corridorIslands: 3,
+    /** Franja lateral donde se colocan las islas del pasillo (m, ±). */
+    corridorPlaceHalfWidthM: 400,
+    /** Distancia máxima del centro de una isla a la recta para contar como pasillo (m). */
+    corridorTestDistM: 500,
+    /** Rocas: grupos alrededor de islas y sueltos en mar abierto (§2.1). */
+    rocks: {
+      groupsAroundIslands: 40,
+      groupsOpenSea: 30,
+      /** Anillo alrededor de cada isla, medido desde su centro: radio + [inner, outer] (m). */
+      ringInnerM: 20,
+      ringOuterM: 90,
+      /** Radio de cada roca, uniforme en [min, max] (m). */
+      radiusM: [2, 9],
+      /** Rocas por grupo, entero en [min, max]. */
+      groupSize: [1, 3],
+      /** Dispersión de las rocas de un grupo alrededor de su centro (m). */
+      groupSpreadM: 6,
+      /** Holgura mínima entre una roca y el borde de una isla (m). */
+      islandMarginM: 10,
+      /** Una roca cumple |centro| + radio <= maxAbsM (m). */
+      maxAbsM: 2700,
+    },
+    /** Arrecife del puerto (§2.1): banda de rocas con hueco navegable. */
+    reef: {
+      rocksMin: 6,
+      rocksMax: 10,
+      /** Distancia de la banda al puerto, a lo largo de la recta (m). */
+      distFromPortM: [300, 450],
+      /** Hueco mínimo entre las rocas más interiores de cada lado (m). */
+      gapMinM: 60,
+      /** Separación entre rocas consecutivas de un mismo lado, uniforme en [min, max] (m). */
+      spacingM: [3, 8],
+    },
+    /** Ruta libre (M5.1): A* en grilla con margen a obstáculos. */
+    route: {
+      cellM: 20,
+      marginM: 15,
+    },
+    /** Población por tipo de isla (§2.6 y §2.8). Enteros en [min, max]. */
+    population: {
+      small: { serpents: [0, 1], skeletons: [0, 0], looseLoot: [1, 2], chest: false },
+      medium: { serpents: [2, 3], skeletons: [1, 2], looseLoot: [3, 3], chest: true },
+      large: { serpents: [3, 3], skeletons: [3, 4], looseLoot: [4, 4], chest: true },
+    },
+    /** Colocación de enemigos y botín dentro de la isla. */
+    placement: {
+      /** Radio interior donde se colocan spawns y botín, como fracción del radio de la isla. */
+      innerFrac: 0.2,
+      outerFrac: 0.6,
+      /** Distancia mínima de un spawn al punto de desembarco (m). */
+      spawnFromLandingM: 12,
+      /** Distancia mínima entre dos puntos de spawn o de botín (m). */
+      minSpacingM: 6,
+      /** Reintentos por punto antes de dar la semilla por inválida. */
+      maxTries: 200,
+    },
+  },
+  /** Islas: heightfield por isla (PLAN.md §2.1 y M5.2). Lo usa src/sim/world/islands.ts. */
+  islands: {
+    /** Vértices por lado del heightfield (65 => 64 celdas de 2r/64). */
+    gridN: 65,
+    /** Cima máxima por tipo de isla (m). */
+    peakM: { small: 6, medium: 12, large: 22 },
+    /** Altura máxima de la playa en el anillo exterior (m). */
+    beachMaxM: 1.2,
+    /** Anillo exterior de playa (m). */
+    beachRingM: 15,
+    /** Fondo fuera de la isla (m). */
+    bottomM: -4,
+    /** Distancia fuera del radio a la que el fondo alcanza bottomM (m). */
+    shelfM: 8,
+    /** Octavas del fBm del relieve. */
+    fbmOctaves: 4,
+    /** Fracción mínima del relieve interior que aporta el fBm (el resto es modulación). */
+    noiseMinFrac: 0.55,
+  },
 } as const;

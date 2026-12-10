@@ -57,6 +57,10 @@ export const AUDIT = {
   rockFromStartM: 250,
   /** Tolerancia de colisor frente a vista: altura del heightfield y de la vegetación (m). */
   colliderToleranceM: 0.05,
+  /** Roca: el radio visual no supera r en más de esta fracción (el colisor es una esfera de radio r). */
+  rockRadiusTolRel: 1e-3,
+  /** Roca: la cima visual queda al menos a esta fracción de r sobre el nivel del mar. */
+  rockTopMinOverR: 0.9,
   /** Puntos de muestreo aleatorios por isla para el rayo de Rapier. */
   rayPointsPerIsland: 200,
   /** Altura desde la que se lanzan los rayos verticales (m); más alta que cualquier isla. */
@@ -121,9 +125,9 @@ export interface SeedMetrics {
   readonly maxStandSlopeDeg: number;
   /** Margen de la ruta al puerto (m); umbral TUNING.world.route.marginM. */
   readonly routeClearanceM: number;
-  /** Forma visual de las rocas: altura máxima y radio máximo, en unidades de r (el colisor es 1 y 1). */
-  readonly rockVisualTopOverR: number;
-  readonly rockVisualRadiusOverR: number;
+  /** Forma visual de las rocas en unidades de r (el colisor es 1 y 1): cima mínima sobre el mar y radio máximo. */
+  readonly rockVisualTopMinOverR: number;
+  readonly rockVisualRadiusMaxOverR: number;
 }
 
 /** Punto a comprobar: posición y etiqueta para el mensaje. */
@@ -323,36 +327,39 @@ export function checkIslandsView(view: IslandsView, palms: readonly Plant[], bus
 
 /**
  * Rocas: el colisor es una esfera de radio r centrada en rockCenterYM (la mitad emergida), y la vista debe
- * dibujar cada roca con el mismo centro y radio. Devuelve también la altura visual máxima / r, para el informe.
+ * dibujar cada roca con el mismo centro y radio, con la silueta dentro de la esfera (radio ≤ r) y la cima a ≥ 0,9 r
+ * sobre el mar. Devuelve también la cima mínima y el radio máximo en unidades de r, para el informe.
  */
 export function checkRocks(
   world: RAPIER.World,
   rocks: readonly RockSpec[],
   view: RocksView,
-): { findings: Finding[]; visualTopOverR: number; visualRadiusOverR: number } {
+): { findings: Finding[]; visualTopMinOverR: number; visualRadiusMaxOverR: number } {
   const out: Finding[] = [];
   const centerY = TUNING.worldPhysics.rockCenterYM;
-  const visuals: { x: number; y: number; z: number; r: number }[] = [];
+  // Cada instancia con los extremos de su geometría unitaria (en unidades de r; la escala de la instancia es r).
+  const visuals: { x: number; y: number; z: number; r: number; radiusOverR: number; topOverR: number }[] = [];
   const m = new THREE.Matrix4();
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
   const q = new THREE.Quaternion();
-  let topRatio = 0;
-  let radRatio = 0;
   for (const child of view.group.children) {
     if (!(child instanceof THREE.InstancedMesh)) continue;
-    const geo = child.geometry as THREE.BufferGeometry;
-    const p = geo.getAttribute('position');
+    const p = (child.geometry as THREE.BufferGeometry).getAttribute('position');
+    let radiusOverR = 0;
+    let topOverR = Number.NEGATIVE_INFINITY;
     for (let v = 0; v < p.count; v++) {
-      topRatio = Math.max(topRatio, Math.abs(p.getY(v)));
-      radRatio = Math.max(radRatio, Math.hypot(p.getX(v), p.getZ(v)));
+      radiusOverR = Math.max(radiusOverR, Math.hypot(p.getX(v), p.getY(v), p.getZ(v)));
+      topOverR = Math.max(topOverR, p.getY(v));
     }
     for (let i = 0; i < child.count; i++) {
       child.getMatrixAt(i, m);
       m.decompose(pos, q, scl);
-      visuals.push({ x: pos.x, y: pos.y, z: pos.z, r: scl.x });
+      visuals.push({ x: pos.x, y: pos.y, z: pos.z, r: scl.x, radiusOverR, topOverR });
     }
   }
+  let visualTopMinOverR = Number.POSITIVE_INFINITY;
+  let visualRadiusMaxOverR = 0;
   if (visuals.length !== rocks.length) {
     out.push({ check: 'vistaRoca', message: `la vista dibuja ${visuals.length} rocas; el mundo tiene ${rocks.length}` });
   }
@@ -387,8 +394,25 @@ export function checkRocks(
         message: `roca ${i} en (${fmt(rock.x)}, ${fmt(rock.z)}): vista con centro ${fmt(best.y)} m y radio ${fmt(best.r)} m; colisor ${fmt(centerY)} m y ${fmt(rock.r)} m`,
       });
     }
+    // La silueta visible debe caber en la esfera del colisor (radio ≤ r) y llegar casi a su cima (≥ 0,9 r sobre el mar).
+    const radiusM = best.radiusOverR * best.r;
+    const topM = best.y + best.topOverR * best.r;
+    if (radiusM > rock.r * (1 + AUDIT.rockRadiusTolRel)) {
+      out.push({
+        check: 'vistaRoca',
+        message: `roca ${i} en (${fmt(rock.x)}, ${fmt(rock.z)}): radio visual ${fmt(radiusM)} m supera el colisor ${fmt(rock.r)} m`,
+      });
+    }
+    if (topM < AUDIT.rockTopMinOverR * rock.r) {
+      out.push({
+        check: 'vistaRoca',
+        message: `roca ${i} en (${fmt(rock.x)}, ${fmt(rock.z)}): cima visual ${fmt(topM)} m sobre el mar, por debajo de ${AUDIT.rockTopMinOverR} r (${fmt(AUDIT.rockTopMinOverR * rock.r)} m)`,
+      });
+    }
+    visualTopMinOverR = Math.min(visualTopMinOverR, topM / rock.r);
+    visualRadiusMaxOverR = Math.max(visualRadiusMaxOverR, radiusM / rock.r);
   });
-  return { findings: out, visualTopOverR: topRatio, visualRadiusOverR: radRatio };
+  return { findings: out, visualTopMinOverR, visualRadiusMaxOverR };
 }
 
 /**
@@ -615,8 +639,8 @@ export async function auditSeed(seed: number, plant?: PlantedDefect): Promise<Se
       ]),
     ),
     routeClearanceM: measureWorld(spec).routeClearanceM,
-    rockVisualTopOverR: rockRes.visualTopOverR,
-    rockVisualRadiusOverR: rockRes.visualRadiusOverR,
+    rockVisualTopMinOverR: rockRes.visualTopMinOverR,
+    rockVisualRadiusMaxOverR: rockRes.visualRadiusMaxOverR,
   };
   return {
     seed,
@@ -724,8 +748,9 @@ function printReport(reports: SeedReport[], plant?: PlantedDefect): number {
       `ruta a obstáculo mín ${fmt(mins((m) => m.routeClearanceM))} m (umbral ${TUNING.world.route.marginM} m)`,
   );
   console.log(
-    `roca visual máx: altura ${fmt(maxs((m) => m.rockVisualTopOverR))} r, radio ${fmt(maxs((m) => m.rockVisualRadiusOverR))} r ` +
-      `(colisor esférico: 1 r y 1 r; rockCenterYM ${TUNING.worldPhysics.rockCenterYM} m)`,
+    `roca visual (en r, colisor 1): cima mín ${fmt(mins((m) => m.rockVisualTopMinOverR))} (umbral ${AUDIT.rockTopMinOverR}); ` +
+      `radio máx ${fmt(maxs((m) => m.rockVisualRadiusMaxOverR))} (umbral ${1 + AUDIT.rockRadiusTolRel}); ` +
+      `rockCenterYM ${TUNING.worldPhysics.rockCenterYM} m`,
   );
   for (const r of reports) for (const d of r.defects) console.log(`DEFECTO seed ${d.seed} [${d.check}] ${d.message}`);
   return total;

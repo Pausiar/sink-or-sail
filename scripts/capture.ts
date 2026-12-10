@@ -5,7 +5,7 @@
  * captura es de un solo color. El servidor se para siempre al terminar.
  * `--milestone M3` (M3.6, vela) usa escenas de viento e izado en vez de la malla look × cámara:
  * captures/M3/{beam-reach,head-to-wind,reefed,deck}.png. `--milestone M5` (M5.4) usa la semilla 1:
- * captures/M5/{start,island-medium,port,aerial}.png.
+ * captures/M5/{start,island-medium,port,aerial,rock-near}.png.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -15,6 +15,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { CHROMIUM_ARGS, chromiumExecutable } from '../tests/e2e/helpers/launch';
+import { allRocks } from '../src/client/render/views/rockView';
 import { SHIP_SHAPE } from '../src/sim/ship/shipShape';
 import { generateWorld, type IslandSpec } from '../src/sim/world/worldGen';
 import { TUNING } from '../src/shared/tuning';
@@ -303,7 +304,8 @@ async function captureHandScenes(browser: Browser, baseUrl: string, outDir: stri
 }
 
 /**
- * Escenas del mundo (M5.4): captures/M5/{start,island-medium,port,aerial}.png. Semilla fija por ?seed=.
+ * Escenas del mundo (M5.4, roca de cerca en M5.6): captures/M5/{start,island-medium,port,aerial,rock-near}.png.
+ * Semilla fija por ?seed=.
  * Coordenadas de la sim (la vista no se desplaza). Imprime las llamadas de dibujo y el tiempo de render (perf()).
  */
 async function captureWorldScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
@@ -374,6 +376,17 @@ async function captureWorldScenes(browser: Browser, baseUrl: string, outDir: str
   // Aérea: disco de 3000 m centrado en el origen de la sim, sin niebla para ver las 14 islas.
   await look([0, AERIAL_HEIGHT_M, 0], [0, 0, 0], true);
   await shot('aerial');
+
+  // Roca más cercana a la salida: cámara a 30 m de su centro, 2 m sobre el mar, sin niebla (forma frente al colisor).
+  const rock = allRocks(world).sort(
+    (a, b) => Math.hypot(a.x - world.start.x, a.z - world.start.z) - Math.hypot(b.x - world.start.x, b.z - world.start.z),
+  )[0];
+  if (!rock) throw new Error('la semilla no tiene rocas');
+  const rdx = world.start.x - rock.x;
+  const rdz = world.start.z - rock.z;
+  const rLen = Math.hypot(rdx, rdz);
+  await look([rock.x + (rdx / rLen) * 30, 2, rock.z + (rdz / rLen) * 30], [rock.x, 0.5 * rock.r, rock.z], true);
+  await shot('rock-near');
 
   await page.close();
   await probe.close();

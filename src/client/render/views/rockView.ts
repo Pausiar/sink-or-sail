@@ -5,19 +5,22 @@
 import * as THREE from 'three';
 import { hash32, Rng } from '../../../sim/core/rng';
 import type { RockSpec, WorldSpec } from '../../../sim/world/worldGen';
-import { deformUnitGeometry, ISLAND_VIEW } from './islandView';
+import { ISLAND_VIEW, valueNoise3 } from './islandView';
 
-/** Constantes visuales de las rocas (no son números de juego). */
+/**
+ * Constantes visuales de las rocas (no son números de juego). La forma visual debe caber en el colisor, que es
+ * una esfera de radio r centrada en y = 0: el ruido sólo hunde la superficie y la cima queda en r.
+ */
 export const ROCK_VIEW = {
   color: ISLAND_VIEW.rockColor,
   variants: 4,
   /** Detalle del icosaedro (2 = 320 caras). */
   detail: 2,
-  /** Amplitud (fracción del radio) y frecuencia del ruido de deformación. */
+  /** Hundimiento máximo (fracción de r) y frecuencia del ruido: radio = 1 − deformAmp · ruido, ruido en [0, 1]. */
   deformAmp: 0.22,
   deformFreq: 1.6,
-  /** Altura relativa del eje vertical frente al horizontal. */
-  heightScale: 0.7,
+  /** Escala vertical (1 = la cima llega a r; con 0,7 la cima queda a 0,7 r y `scene-audit` lo marca). */
+  heightScale: 1,
   /** Variación de brillo por instancia (fracción). */
   shadeJitter: 0.15,
 } as const;
@@ -27,7 +30,33 @@ export function allRocks(spec: WorldSpec): RockSpec[] {
   return [...spec.rockGroups.flatMap((g) => g.rocks), ...spec.reef];
 }
 
-/** Rocas: una geometría por variante, con instancias en (x, 0, z) y escala (r, 0,7 r, r). */
+/**
+ * Geometría unitaria de una roca: icosaedro girado para que un vértice apunte a +Y (así la cima es un vértice,
+ * y = 1) y hundido por ruido determinista. El vértice del polo no se mueve; el resto nunca sale de la esfera unitaria.
+ */
+function rockGeometry(seed: number): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, ROCK_VIEW.detail);
+  const pos = geo.getAttribute('position');
+  let top = 0;
+  for (let i = 1; i < pos.count; i++) if (pos.getY(i) > pos.getY(top)) top = i;
+  const pole = new THREE.Vector3().fromBufferAttribute(pos, top).normalize();
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(pole, new THREE.Vector3(0, 1, 0)));
+
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    if (v.y > 1 - 1e-4) continue;
+    const n = valueNoise3(v.x * ROCK_VIEW.deformFreq + 10, v.y * ROCK_VIEW.deformFreq + 10, v.z * ROCK_VIEW.deformFreq + 10, seed);
+    const r = 1 - ROCK_VIEW.deformAmp * n;
+    pos.setXYZ(i, v.x * r, v.y * r, v.z * r);
+  }
+  pos.needsUpdate = true;
+  geo.scale(1, ROCK_VIEW.heightScale, 1);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Rocas: una geometría por variante, con instancias en (x, 0, z) y escala r (uniforme). */
 export class RocksView {
   readonly group = new THREE.Group();
   /** Número de rocas dibujadas (para pruebas y capturas). */
@@ -42,10 +71,7 @@ export class RocksView {
 
     const variants: THREE.BufferGeometry[] = [];
     for (let v = 0; v < ROCK_VIEW.variants; v++) {
-      const geo = new THREE.IcosahedronGeometry(1, ROCK_VIEW.detail);
-      deformUnitGeometry(geo, 101 + 17 * v, ROCK_VIEW.deformAmp, ROCK_VIEW.deformFreq);
-      geo.scale(1, ROCK_VIEW.heightScale, 1);
-      geo.computeVertexNormals();
+      const geo = rockGeometry(101 + 17 * v);
       variants.push(geo);
       this.geometries.push(geo);
     }

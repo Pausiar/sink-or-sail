@@ -1,11 +1,18 @@
 // Fuente de entrada del jugador local (PLAN.md M4.3). Produce un PlayerInputFrame por tick:
 // - Ratón: suma TODOS los movementX/Y recibidos desde el tick anterior y los convierte en giro (yaw/pitch).
 // - Teclado: WASD para andar, Espacio para saltar (flanco: una pulsación = un salto), Shift para correr.
+// - Objetos (M6.3): E usar/parchear (nivel: mientras está pulsada), G soltar y Q lanzar (nivel), 1–5 ranura (pulso).
 // - Teclas de depuración del barco (flechas, R/F, X) siguen en DebugBindings y se mezclan en el mismo frame.
+// Las teclas de nivel se envían mientras están pulsadas; la sim detecta el flanco con su propio estado
+// (interactHeld, useHeld, dropHeld, throwHeld). Una pulsación que se suelta antes del siguiente tick también
+// se entrega: cada código tiene un pendiente que dura un tick.
 
 import type { InputSource, PlayerInputFrame } from '../../sim/players/inputFrame';
 import { MOUSE_LOOK_SENSITIVITY } from '../render/camera';
 import { DebugBindings } from './bindings';
+
+/** Ranuras de inventario por código de tecla (1–5 → índice 0–4). */
+const SLOT_CODES: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'];
 
 export class LocalInput implements InputSource {
   /** Movimiento de ratón acumulado desde el último tick (píxeles). */
@@ -15,6 +22,12 @@ export class LocalInput implements InputSource {
   private jumpPending = false;
   /** Hay una pulsación de E que aún no se ha entregado a la sim (puestos, escala de abordaje; M4.6). */
   private interactPending = false;
+  /** Hay una pulsación de G (soltar objeto) que aún no se ha entregado (M6.3). */
+  private dropPending = false;
+  /** Hay una pulsación de Q (lanzar objeto) que aún no se ha entregado (M6.3). */
+  private throwPending = false;
+  /** Ranura pedida con 1–5 y aún no entregada (0–4), o -1. */
+  private slotPending = -1;
   private readonly bindings: DebugBindings;
 
   /** `held` devuelve los códigos de tecla (event.code) pulsados ahora mismo. */
@@ -41,6 +54,10 @@ export class LocalInput implements InputSource {
   onKeyPress(code: string): void {
     if (code === 'Space') this.jumpPending = true;
     if (code === 'KeyE') this.interactPending = true;
+    if (code === 'KeyG') this.dropPending = true;
+    if (code === 'KeyQ') this.throwPending = true;
+    const slot = SLOT_CODES.indexOf(code);
+    if (slot >= 0) this.slotPending = slot;
     this.bindings.onKeyPress(code);
   }
 
@@ -56,9 +73,17 @@ export class LocalInput implements InputSource {
     frame.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     frame.jump = this.jumpPending;
     this.jumpPending = false;
-    // E: una pulsación = un tick con interact (la sim detecta el flanco con interactHeld). Así una pulsación corta no se pierde.
-    frame.interact = this.interactPending;
+    // E es de nivel: interact mientras la tecla está pulsada (la sim usa el flanco para coger y ocupar, y el nivel
+    // para parchear y achicar; PLAN.md M6.4). El pendiente cubre una pulsación más corta que un tick.
+    frame.interact = keys.has('KeyE') || this.interactPending;
     this.interactPending = false;
+    // G y Q: igual que E (la sim usa el flanco de dropHeld y throwHeld). 1–5: un pulso por pulsación.
+    frame.drop = keys.has('KeyG') || this.dropPending;
+    this.dropPending = false;
+    frame.throw = keys.has('KeyQ') || this.throwPending;
+    this.throwPending = false;
+    frame.slot = this.slotPending;
+    this.slotPending = -1;
     // Mover el ratón a la derecha (dx > 0) gira a la derecha: el yaw disminuye (ver rightVector en camera.ts).
     // Mover hacia abajo (dy > 0) mira hacia abajo: el pitch disminuye.
     frame.lookYawDelta = -this.mouseDx * this.sensitivity;

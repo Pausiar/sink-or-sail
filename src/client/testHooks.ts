@@ -72,6 +72,10 @@ export interface GameHooks {
   setFloodL(liters: number): void;
   /** Marca las ranuras con parche (M6.6, solo pruebas): la sim aún no tiene ese campo (M6.4). */
   setPatched(slotIds: readonly number[]): void;
+  /** Simulaciones liberadas con dispose() al reiniciar con R (M6.7, solo pruebas). */
+  disposedSims(): number;
+  /** Teletransporta el barco (solo pruebas, M6.7): (x, z) con rumbo `yawRad` (0 = +z) y `speedMs` hacia proa. */
+  placeShip(x: number, z: number, yawRad: number, speedMs: number): void;
 }
 
 declare global {

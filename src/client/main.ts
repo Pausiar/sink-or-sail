@@ -29,7 +29,16 @@ import { IslandsView } from './render/views/islandView';
 import { RocksView } from './render/views/rockView';
 import { PortView } from './render/views/portView';
 import { type HandsMode, PlayerHandsView } from './render/views/playerHandsView';
-import { interactPrompt, PlayerHud } from './ui/hud';
+import {
+  EndScreen,
+  endView,
+  holeArrowVisible,
+  HudEvents,
+  interactPrompt,
+  nearestOpenHole,
+  PlayerHud,
+  statusView,
+} from './ui/hud';
 import { CompassHud, computeCompass } from './ui/compass';
 import { PointerLockInput } from './input/pointerLock';
 import { LocalInput } from './input/localInput';
@@ -73,6 +82,8 @@ scene.add(ocean.mesh);
 // Manos del jugador: escena propia, dibujada tras limpiar la profundidad (ver playerHandsView.ts).
 const hands = new PlayerHandsView();
 const hud = new PlayerHud(document.body);
+// Pantalla de fin provisional (victoria o derrota, PLAN.md M6.7).
+const endScreen = new EndScreen(document.body);
 // Brújula superior (M5.5): rumbo de la cámara, puerto, islas cercanas y viento. Lógica en ui/compass.ts.
 const compass = new CompassHud(document.body);
 const compassFwd = new THREE.Vector3();
@@ -88,6 +99,11 @@ const local = new LocalInput(() => pointer.pressedKeys);
 const pointer = new PointerLockInput(canvas, {
   onKeyPress: (code) => {
     if (code === 'F1') rig.toggleDebugFly();
+    // R reinicia tras el fin de partida (PLAN.md M6.7). Con la partida en curso R sigue izando la vela (M3.5).
+    if (code === 'KeyR' && sim.getState().phase !== 'playing') {
+      void restartGame();
+      return;
+    }
     local.onKeyPress(code);
   },
   onMouseMove: (dx, dy) => {
@@ -129,19 +145,29 @@ resize();
 const testSeed = Number(new URLSearchParams(window.location.search).get('seed'));
 const seedFromUrl = (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') && testSeed > 0 ? testSeed : null;
 const seed = seedFromUrl ?? 1 + Math.floor(Math.random() * (2 ** 31 - 2));
-const sim = await Simulation.create(seed);
-sim.setWeather(WAVE_SCALE.clear, TUNING.waves.startWindDirRad);
 // Escora inicial en grados (solo DEV o VITE_TEST, para capturas de agua de bodega con el barco inclinado).
 const rollParam = Number(new URLSearchParams(window.location.search).get('roll'));
 const rollRad = seedFromUrl !== null && rollParam !== 0 && Number.isFinite(rollParam) ? (rollParam * Math.PI) / 180 : 0;
-sim.spawnShip({ keelYM: -TUNING.ship.draftM, rollRad });
-sim.addPlayer({
-  id: LOCAL_PLAYER_ID,
-  entityId: sim.entityIds.create(),
-  inputSource: local,
-  cosmetics: [],
-  isLocal: true,
-});
+/**
+ * Prepara una simulación recién creada: meteorología, barco y jugador local. La usan la primera partida y R (reinicio).
+ */
+function configureSim(s: Simulation): void {
+  s.setWeather(WAVE_SCALE[currentLook], TUNING.waves.startWindDirRad);
+  s.spawnShip({ keelYM: -TUNING.ship.draftM, rollRad });
+  s.addPlayer({
+    id: LOCAL_PLAYER_ID,
+    entityId: s.entityIds.create(),
+    inputSource: local,
+    cosmetics: [],
+    isLocal: true,
+  });
+}
+/** Simulación en curso. R la sustituye por una nueva con la misma semilla (ver `restartGame`). */
+let sim = await Simulation.create(seed);
+configureSim(sim);
+/** Avisos y motivo de derrota de la partida en curso (PLAN.md M6.7). Una instancia por simulación. */
+let hudEvents = new HudEvents();
+let restarting = false;
 const shipView = new ShipView();
 scene.add(shipView.group);
 // Agujeros (M6.1), agua de bodega (M6.2) y chorros (M6.6). Agujeros y agua van en el grupo del barco (coordenadas
@@ -180,6 +206,42 @@ let viewCurr: PlayerView = readPlayerView(null);
 let viewPrev: PlayerView = viewCurr;
 const firstPerson: ViewPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
 
+/**
+ * Reinicia la partida con una simulación nueva y la misma semilla (PLAN.md M6.7, tecla R tras el fin). Las vistas
+ * se reutilizan: el mundo es el mismo y las vistas de agujeros ocultan los que ya no existen, así que no se crean
+ * de nuevo. Solo tiene efecto si la partida no está en curso (lo comprueba quien llama).
+ */
+/** Simulaciones liberadas con dispose() al reiniciar (lo lee el hook `disposedSims` en las pruebas). */
+let disposedSims = 0;
+
+async function restartGame(): Promise<void> {
+  if (restarting) return;
+  // Con `restarting` activo el bucle y stepOnce no avanzan la sim: se libera la anterior y luego se crea la nueva.
+  restarting = true;
+  try {
+    sim.dispose();
+    disposedSims += 1;
+    const next = await Simulation.create(seed);
+    configureSim(next);
+    sim = next;
+    hudEvents = new HudEvents();
+    eventLog.length = 0;
+    // Dos pasos de pose iguales: la vista no interpola desde el barco de la partida anterior.
+    const pose = sim.getState().ship;
+    if (pose) {
+      shipView.pushTick(pose, sim.getState().controls);
+      shipView.pushTick(pose, sim.getState().controls);
+    }
+    viewCurr = readPlayerView(null);
+    viewPrev = viewCurr;
+    acc = 0;
+    // Repinta ya: con el bucle pausado, la pantalla de fin y el HUD no cambiarían hasta el siguiente frame.
+    render(1);
+  } finally {
+    restarting = false;
+  }
+}
+
 let acc = 0;
 /** Reloj de render (s, del rAF): solo mueve el gualdrapeo de la vela. */
 let renderClockS = 0;
@@ -192,12 +254,16 @@ let viewOverride: { pos: THREE.Vector3; target: THREE.Vector3; noFog: boolean } 
 
 /** Avanza un tick de sim con la entrada del jugador local y guarda la pose del barco y del jugador para la interpolación. */
 function stepOnce(): void {
+  // Durante un reinicio la sim anterior ya está liberada: no se avanza.
+  if (restarting) return;
   sim.step(new Map([[LOCAL_PLAYER_ID, local.sample(sim.getState().tick + 1)]]));
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose, sim.getState().controls);
   // Eventos del tick: salpicaduras (M6.6) y registro para el hook events(). drainEvents vacía la cola de la sim.
   const events = sim.drainEvents();
   splash.consume(events, pose, sim.getState().timeS);
+  // Aviso de vía de agua y motivo de derrota (M6.7).
+  hudEvents.onEvents(events, sim.getState().timeS);
   eventLog.push(...events);
   if (eventLog.length > 500) eventLog.splice(0, eventLog.length - 500);
   viewPrev = viewCurr;
@@ -276,6 +342,8 @@ function render(alpha: number): void {
   const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
   const firstPersonActive = rig.currentMode === 'game' && !rig.isPinned && me !== undefined && !viewOverride;
   hud.setActive(firstPersonActive);
+  // Pantalla de fin (M6.7): visible con la partida terminada, salvo con cámara fijada o de inspección (capturas).
+  endScreen.update(rig.isPinned || viewOverride ? null : endView(st.phase, st, hudEvents));
   // Brújula (M5.5): visible salvo con un preset fijado (capturas). Rumbo = dirección horizontal de la cámara.
   compass.setVisible(!rig.isPinned);
   if (!rig.isPinned) {
@@ -298,6 +366,10 @@ function render(alpha: number): void {
   if (firstPersonActive && me) {
     const mode: HandsMode = me.station?.type === 'helm' ? 'helm' : me.frame === 'world' ? 'swim' : 'idle';
     hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship));
+    // Estado de la partida (M6.7): agua, casco, contadores, objeto en mano, aviso y flecha al agujero más cercano.
+    hud.updateStatus(statusView(st, me));
+    hud.setLeak(hudEvents.leakActive(st.timeS));
+    hud.updateArrow(holeArrowVisible(me, st.hull.holes) ? nearestOpenHole(st.hull.holes, me.localPos, me.yaw) : null);
     hands.update(
       { mode, walkedM: view.walkedM, renderTimeS: renderClockS, rudderAngleRad: st.controls?.rudderAngleRad ?? 0 },
       camera,
@@ -422,6 +494,18 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     setPatched(slotIds) {
       holeView.setPatched(slotIds);
     },
+    disposedSims() {
+      return disposedSims;
+    },
+    placeShip(x, z, yawRad, speedMs) {
+      sim.placeShipForTest(x, z, yawRad, speedMs);
+      // Un salto de sitio no se interpola: se publican dos poses iguales para que la vista no arrastre el barco.
+      const pose = sim.getState().ship;
+      if (pose) {
+        shipView.pushTick(pose, sim.getState().controls);
+        shipView.pushTick(pose, sim.getState().controls);
+      }
+    },
   });
 }
 
@@ -442,7 +526,7 @@ function frame(now: number): void {
   // El ratón llega por eventos (PointerLockInput). La cámara libre (F1) vuela con las teclas del frame.
   rig.update(frameDelta, pointer.pressedKeys);
 
-  if (!paused) {
+  if (!paused && !restarting) {
     acc += frameDelta;
     let steps = 0;
     const t0 = performance.now();

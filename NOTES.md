@@ -323,3 +323,62 @@
 - Limitación: las salpicaduras al chocar tienen código y compilan, pero no tienen captura ni prueba visual.
 - Limitación: la bodega solo recibe luz por la escotilla; el agua se distingue por el shader, no por la iluminación.
 - Pendiente: `npm run e2e` de verificación. La única ejecución de esta tanda falló por mi error: un `npm run build` sin `VITE_TEST=1` sobrescribió `dist/`, que el e2e reutiliza. Se rehízo `dist/` con `VITE_TEST=1`; falta una ejecución limpia.
+
+## M6.7 (HUD mínimo de estado) y arreglo de entrada del cliente
+- RESUELTO (pendiente de cliente de M6.3 y M6.4): `localInput.ts` manda ahora G (soltar), Q (lanzar) y 1–5 (ranura, pulso por pulsación). E va como nivel: `interact` mientras la tecla está pulsada. La sim ya detecta el flanco (`useHeld`, `interactHeld`) y el nivel (`repair.ts`), así que `PlayerInputFrame` no cambia. Una pulsación que se suelta antes del tick llega como un tick (pendiente), igual que antes.
+- Decisión: G, Q y E son de nivel además de pulso (el flanco lo hace la sim). Un pulso de 1–5 se entrega una vez y no se repite mientras la tecla siga pulsada.
+- Tests: `tests/unit/localInput.test.ts` (G, Q, 1–5, E sostenida, pulso corto, y que andar no se altera). Defecto plantado: quitar el mapeo de G en `localInput.ts` → fallan 2 de 18. Revertido, fichero idéntico al original.
+- Decisión: la lógica del HUD está en `src/client/ui/hud.ts` y es pura salvo las clases DOM (`PlayerHud`, `EndScreen`). Umbrales de agua de `TUNING.flood` (1500/3600/4800, hundimiento 6000). Tiempo del aviso: 2 s de tiempo de sim (`LEAK_WARNING_S`), no de reloj de pared, para que sea reproducible.
+- Decisión: la flecha usa la distancia horizontal al agujero abierto más cercano y el rumbo relativo a la mirada. Convención: derecha = `rightVector` de la cámara (−cos yaw, sin yaw); un test cruza ambas funciones.
+- Decisión: el panel de estado va abajo a la derecha. Arriba a la izquierda se solapaba con el depurador (`debugHud.ts`, visible en DEV y en pruebas).
+- Decisión: la pantalla de fin se oculta con cámara fijada o de inspección (capturas), igual que el resto del HUD. El motivo de derrota viene del evento `Defeat`; sin evento, se deduce del casco con la prioridad de las reglas (estructura antes que hundimiento).
+- Decisión: R reinicia solo con la partida terminada. Con la partida en curso R sigue izando la vela (M3.5), así que no hay conflicto. Al reiniciar se crea una `Simulation` nueva con la misma semilla (decisión: lo más simple; el mundo y sus vistas no cambian). `restartGame` reutiliza las vistas: `HoleView` oculta los agujeros que ya no existen, y no se crea ninguna vista nueva.
+- Decisión: gancho de prueba `placeShip(x, z, yaw, speed)` en `testHooks.ts`, que llama a `Simulation.placeShipForTest` (ya existía en la sim, no estaba expuesto).
+- HALLAZGO (diseño, no tocado): el primer contacto de un choque recto cae en la punta de proa, z ≈ 5,6 m (ranuras 7 y 19 en semilla 7, y también con desplazamientos laterales de −5,5 a +6,5 m). Esa ranura no es alcanzable para parchear: desde la bodega, el ojo queda a 2,09 m del agujero y el alcance es 1,6 m (§2.4, `aimedHole`). Desde cubierta tampoco (el ojo está a 3,5 m verticales). Un agujero de proa solo se puede achicar por agua, no parchear. Lo reporto para decidir si el barco necesita otra forma o si el parche se permite desde fuera. No se ha cambiado la sim.
+- Decisión (e2e): el parche usa `openHoles` sobre la ranura 2 (x −0,33, z −2,4, bajo flotación), alcanzable desde la bodega con el jugador en x = ±1,0 (medido: `aimedHole` acierta). Se documenta como desvío del guion del plan (que pedía parchear el agujero del choque).
+- Pendiente (sim, fuera de mi alcance): R crea una `Simulation` nueva, pero `Simulation` no tiene `dispose()`, así que el mundo Rapier anterior (`PhysicsWorld`, `DeckWorld`) no se libera. Es una fuga de memoria WASM por cada reinicio. Hace falta un `Simulation.dispose()` en `src/sim` (no lo añado porque la tarea prohíbe tocar la sim).
+- Medido: `tests/e2e/core-loop.spec.ts` 3/3 (tiempos de un run aislado: 18,0 s, 9,5 s, 11,3 s). Chocar a 4 m/s: `ShipCollided` vn 4,02 y `HoleOpened` ranura 19 (mediano, bajo flotación) en el tick 15; el aviso aparece; el agua sube de >0 a más (lectura del HUD). Parche: 160 ticks con E mantenida cierran la ranura 2 y bajan las tablas de 6 a 4 (texto del HUD `Tablas: 4 · Brea: 0`). Victoria a 40 m de la bocana: fase `won`, pantalla "VICTORIA". Derrota: `setFloodL(6000)`, `playing` a los 5 s de sim y `lost` a los 6 s; R → tick 0, fase `playing`, agua 0, pantalla oculta.
+- Capturas (`captures/M6/`): `hud-leak.png` (aviso de vía de agua en cubierta, tick ~20: se lee el texto "¡VÍA DE AGUA!" en el centro superior); `hud-hold.png` (en la bodega, flecha "Agujero a 0,7 m" debajo del centro); `hud-won.png` y `hud-lost.png` (pantallas de fin). Vistas con el panel de depuración de fondo, en swiftshader.
+- Limitación: `scripts/capture.ts` no se ha ampliado con la escena M6 'hud'; las capturas salen del e2e.
+- Limitación: el panel de estado usa el texto "mano vacía" y "Tablas/Brea" del jugador local; la sim no tiene HUD para los otros jugadores (solo hay uno en M6).
+
+## M6.8 — Bot marinero (`sailor`)
+
+Estado: **criterio de aceptación NO cumplido**. Medido con `npm run sim -- --seeds 1-30 --bot sailor` (código actual): 22/30 victorias (73,3 %) frente al 90 % exigido; media 25,1 min frente a 13–18; 10 partidas por encima de 26 min (máximo 40,0, todas en el tope de 40 min). Verificado: typecheck, purity, build; `npm test` 345/346, el único fallo es `tests/unit/hud.test.ts` (M6.7, ver abajo). No se ha aplicado ningún cambio de tuning de la sim.
+
+Cambios en el casco (M2, deliberados, aprobados en la orden de trabajo):
+- `plankBoxX` 0,9 → 1,2: abre un corredor de 0,8 m entre el banco y la caja de tablas (antes, 0,5 m: no cabía una cápsula de 0,6 m).
+- `holeBelowZFromM` / `holeBelowZToM` ±5,6 → ±4,0: las ranuras bajo la flotación quedan dentro de la bodega (|z| ≤ 4,0). Z antes: -5,6, -4,0, -2,4, -0,8, 0,8, 2,4, 4,0, 5,6. Z ahora: -4,0, -2,86, -1,71, -0,57, 0,57, 1,71, 2,86, 4,0.
+- Medido con el grafo de pies transitables (KCC real): antes, 8 de 24 ranuras sin punto de reparación (0, 6, 7, 11, 12, 18, 19, 23), alcance transitable en z ∈ [-4,2; 2,0]. Después, 24/24 ranuras reparables (distancia menos radio 0,12–0,95 m), alcance en z ∈ [-4,2; 4,2].
+- Prueba: `tests/unit/hullReach.test.ts` (12 pruebas). Con `plankBoxX` de nuevo a 0,9, las 12 fallan; restaurado a 1,2.
+- Efecto colateral 1 (M6.4, `tests/unit/repair.test.ts`): la ranura elegida por `holeSpot()` pasó a ser la z = -1,71, bajo la rampa de la escalera (|x| < 0,4, z ∈ [-3,31; -0,69]). Los pies quedaban dentro de la rampa, el KCC los expulsaba a x = 0,72 y el agujero no se cerraba. Se cambió solo el helper de la prueba para elegir ranuras con z ≥ 0 (fuera de la rampa). Criterios y tiempos sin tocar; 4/4 pasan.
+- Efecto colateral 2 (M6.7, `tests/unit/hud.test.ts`, NO modificado, es del otro agente): la prueba "elige el más cercano en horizontal" usa las ranuras 0 y 3 con "4,8 m de separación en z". Con el casco nuevo están a 3,43 m (-4,0 y -0,57), así que el más cercano es la 0 y falla (`expected +0 to be 3`). Hace falta decisión: o el dueño de M6.7 deriva la prueba de las posiciones reales de las ranuras, o se revierte el rango de ranuras (entonces las ranuras de los extremos no son reparables).
+
+`dispose()` (Simulation): libera PhysicsWorld y DeckWorld; idempotente; después de liberar, cualquier método lanza `Simulation.<método>: la simulación ya fue liberada con dispose()`. Prueba: `tests/unit/simulationDispose.test.ts` (20 ciclos crear/paso/liberar, doble liberación, uso tras liberar, nueva simulación tras liberar otra).
+
+Decisiones del bot:
+- Entrada por el sistema real: `PlayerInputFrame` por tick. E (flanco) toma el timón; W alterna izado (25 % por flanco); `steer` por `moveX`. No modifica estado.
+- Bordos: ±55° cada 300 m de odómetro cuando el puerto está a menos de 50° del viento; `keepOffWind` impide rumbos a menos de 50° del viento. Recuperación de barco clavado (velocidad < 0,3 m/s con vela izada 8 s: arriar y liberar 5 s).
+- Achique con prioridad: `needBail` si el agua supera `bailStartL` (1500 L) aunque haya reparación pendiente, y siempre sobre `bailCriticalL` (3000 L). Corrige el bloqueo de achique que mantenía el agua subiendo.
+- Escalera: planificador BFS sobre rejilla de 0,1 m (sin cortar esquinas, aproximación lateral a la rampa), waypoints del eje (`axisReachM` 0,1 m), y objetivo de reparación fijo (`repairHoleId`) para evitar el ciclo en el tope (semilla 12 ya gana a ~20 min).
+- Navegación VMG (maximizar velocidad hacia el puerto con histéresis): probada y **revertida** por peor: 18/30 (60 %) con histéresis 0,2 m/s; 16/30 (53 %) con ángulo mínimo de 55°. Frente a 23/30 de los bordos literales en la misma semilla. Desviación del spec: ninguna en el código final.
+
+Diagnóstico por semilla (run 8, código final):
+- 22 victorias, 8 derrotas. Derrotas por límite de 40 min en `playing` con agujeros ≤ 2 y agua controlada: 4, 6, 11, 14, 21, 27, 28.
+- Semilla 17: hundida (6 agujeros, 6030 L, 31,9 min).
+- Semilla 21 (pedida explícitamente): 0 agujeros relevantes, timón al 100 %, velas bien. El bot no falla en la bodega; las bordadas de ±55° cada 300 m llevan el barco hasta x ≈ 1000 m antes de llegar al puerto (-254, 2100); distancia final 557 m.
+- Semilla 27: encallada contra una isla hacia (246, -1331) con viento de 9 m/s desde 122°; en cara al viento a ~0,15 m/s el timón no gira el casco y el arriado de vela no la libera. Pendiente de solución de bot (no de tuning).
+- Semilla 4 (373 m), 6 (365 m), 11 (1882 m), 14 (timeout), 28 (319 m): en su mayoría navegación (bordos) más que reparación.
+
+Tiempos por partida (run 8): 12,7 s de reloj por partida; 380 s para 30 semillas.
+
+Tuning propuesto (NO aplicado, pendiente de aprobación):
+- `sailorBot.tackAngleDeg` y `tackSpacingM`: el principal responsable de las patas largas. Candidatos a probar: ángulo de bordo más cerrado cuando el puerto está cerca de la ceñida, o bordos más cortos.
+- No se propone cambiar polar ni tuning de la sim sin preguntar.
+- ACTUALIZACIÓN M6.7 (tras el cambio de layout de ranuras y `Simulation.dispose()` del otro agente):
+  - RESUELTO el hallazgo de parche: con el layout nuevo, el choque frontal (semilla 7, 4 m/s) abre la ranura 19 a z = 4,00 m, bajo la flotación, y es alcanzable desde la bodega (pose x = ±1,0 junto a la pared, mirando a la ranura; `aimedHole` acierta). El e2e ahora parchea EL agujero del choque, no uno abierto con `openHoles`. El desvío de `openHoles` queda obsoleto.
+  - `restartGame()` llama a `sim.dispose()` de la sim anterior antes de crear la nueva. Con `restarting` activo el bucle y `stepOnce` no avanzan la sim, así que nunca se usa una sim liberada. Gancho `disposedSims()` para el e2e. Medido: 3 reinicios seguidos → `disposedSims` = 1, 2, 3, y cada sim nueva arranca en tick 0.
+  - `tests/unit/hud.test.ts`: la prueba del agujero más cercano deriva las posiciones de `SHIP_SHAPE.holeSlots` (ranuras 0 y 3 del layout actual, z −4,00 y −0,57); el pie queda OFFSET_M = 0,5 m por delante de la ranura 3, y se comprueba que la ranura 0 queda más lejos. Sin números fijos del layout. Lo que se prueba no cambia.
+  - Medido en la misma ejecución: typecheck limpio; purity OK (40 archivos); `npx vitest run` 350/350 en 37 ficheros; `npm run build` OK; `npm run e2e` 17/17 (core-loop: 20,2 s, 9,1 s y 24,3 s).
+  - `captures/M2` cambió durante el e2e (checkout de tres PNG de M2, ya restaurados con `git checkout -- captures/M2`).
+  - Captura `captures/M6/hud-leak.png` (esta ejecución, tick ~20 tras el choque): “¡VÍA DE AGUA!” en rojo centrado en la parte superior (bajo la brújula). El panel de estado abajo a la derecha: "Agua: 1 / 6000 L", barra casi vacía, "Estructura: 94 / 100", "Tablas: 6 · Brea: 0", "En mano: mano vacía". El panel de depuración de arriba a la izquierda no se solapa.

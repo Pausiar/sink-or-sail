@@ -81,9 +81,9 @@ export class ShipSystem {
   /** Última salida de la vela (diagnóstico para el estado y la vista, M3.6). */
   private lastSail = { awaRad: 0, awsMs: 0, forceN: 0 };
 
-  constructor(seed: number, bus: EventBus<AnchorEvent>) {
+  constructor(seed: number, bus: EventBus<AnchorEvent>, courseToPortRad: number) {
     this.bus = bus;
-    this.weather = Weather.create(seed, { courseToPortRad: TUNING.weather.courseToPortRad });
+    this.weather = Weather.create(seed, { courseToPortRad });
     this.wind = this.weather.wind();
   }
 

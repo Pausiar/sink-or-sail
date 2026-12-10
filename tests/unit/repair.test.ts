@@ -57,9 +57,11 @@ function me(sim: Simulation): PlayerState {
 /**
  * Ranura de agujero bajo la línea de flotación, la más alta (cerca de la flotación), dentro del alcance desde la
  * bodega. Devuelve también la pose para mirarla desde el suelo de la bodega, a 0,5 m de la pared.
+ * Solo z ≥ 0: la rampa de la escalera (|x| < 0,4, z ∈ [-3,31; -0,69]) ocupa las ranuras de z < 0 y los pies quedarían
+ * dentro de ella (M2: el casco ahora tiene ranuras a z = -1,71 bajo la rampa).
  */
 function holeSpot(): { slot: HoleSlot; feet: { x: number; y: number; z: number }; yaw: number; pitch: number } {
-  const below = SHIP_SHAPE.holeSlots.filter((s) => s.belowWaterline && Math.abs(s.position.z) < 2);
+  const below = SHIP_SHAPE.holeSlots.filter((s) => s.belowWaterline && Math.abs(s.position.z) < 2 && s.position.z >= 0);
   const slot = below.reduce((a, b) => (b.position.y > a.position.y ? b : a));
   const sign = Math.sign(slot.position.x);
   const feet = { x: slot.position.x - sign * 0.5, y: FLOOR, z: slot.position.z };

@@ -59,7 +59,7 @@ describe('Weather (M3.1)', () => {
     expect(series(5)).not.toEqual(series(6));
   });
 
-  it('la dirección base nunca queda a menos de 40° del rumbo al puerto (viento de frente)', () => {
+  it('la dirección base nunca queda a menos de portNoGoDeg del rumbo al puerto (viento de frente)', () => {
     const courses = [0, 1, 2.5, -2, Math.PI];
     for (const course of courses) {
       for (let seed = 1; seed <= 300; seed++) {

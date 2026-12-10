@@ -111,3 +111,73 @@ describe('E como interacción (M4.6)', () => {
     expect(input.sample(1).interact).toBe(false);
   });
 });
+
+describe('objetos: G, Q, 1–5 y E sostenida (M6.3, M6.4)', () => {
+  it('G se envía mientras la tecla está pulsada (nivel) y un pulso dura un tick', () => {
+    const held = new Set<string>(['KeyG']);
+    const input = new LocalInput(() => held);
+    expect(input.sample(1).drop).toBe(true);
+    expect(input.sample(2).drop).toBe(true);
+    held.clear();
+    expect(input.sample(3).drop).toBe(false);
+    // Pulsación corta: entra y sale antes del tick, aun así llega un tick con drop.
+    const quick = new LocalInput(() => new Set<string>());
+    quick.onKeyPress('KeyG');
+    expect(quick.sample(1).drop).toBe(true);
+    expect(quick.sample(2).drop).toBe(false);
+  });
+
+  it('Q se envía mientras la tecla está pulsada (nivel) y un pulso dura un tick', () => {
+    const held = new Set<string>(['KeyQ']);
+    const input = new LocalInput(() => held);
+    expect(input.sample(1).throw).toBe(true);
+    expect(input.sample(2).throw).toBe(true);
+    held.clear();
+    expect(input.sample(3).throw).toBe(false);
+    const quick = new LocalInput(() => new Set<string>());
+    quick.onKeyPress('KeyQ');
+    expect(quick.sample(1).throw).toBe(true);
+    expect(quick.sample(2).throw).toBe(false);
+  });
+
+  it('las teclas 1–5 piden la ranura 0–4 una sola vez por pulsación', () => {
+    const input = new LocalInput(() => new Set<string>());
+    input.onKeyPress('Digit1');
+    expect(input.sample(1).slot).toBe(0);
+    expect(input.sample(2).slot).toBe(-1);
+    input.onKeyPress('Digit3');
+    expect(input.sample(3).slot).toBe(2);
+    input.onKeyPress('Digit5');
+    expect(input.sample(4).slot).toBe(4);
+    // Una pulsación que no es de ranura no pide ninguna.
+    input.onKeyPress('KeyW');
+    expect(input.sample(5).slot).toBe(-1);
+  });
+
+  it('E se envía mientras está pulsada (nivel), no solo en el primer tick', () => {
+    const held = new Set<string>(['KeyE']);
+    const input = new LocalInput(() => held);
+    expect(input.sample(1).interact).toBe(true);
+    expect(input.sample(2).interact).toBe(true);
+    expect(input.sample(3).interact).toBe(true);
+    held.clear();
+    expect(input.sample(4).interact).toBe(false);
+  });
+
+  it('una pulsación de E que se suelta antes del tick llega como un tick de interact', () => {
+    const input = new LocalInput(() => new Set<string>());
+    input.onKeyPress('KeyE');
+    expect(input.sample(1).interact).toBe(true);
+    expect(input.sample(2).interact).toBe(false);
+  });
+
+  it('las teclas de objeto no tocan el resto del frame (andar y saltar siguen igual)', () => {
+    const input = new LocalInput(() => new Set<string>(['KeyW', 'KeyG', 'KeyE']));
+    const f = input.sample(1);
+    expect(f.moveZ).toBe(1);
+    expect(f.jump).toBe(false);
+    expect(f.drop).toBe(true);
+    expect(f.interact).toBe(true);
+    expect(f.throw).toBe(false);
+  });
+});

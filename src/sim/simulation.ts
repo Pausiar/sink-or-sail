@@ -25,7 +25,7 @@ import { stepStations } from './player/interaction';
 import { restingWorldItem, stepPlayerItems, stepWorldItems } from './items/pickups';
 import type { ItemDefId } from './items/itemDefs';
 import { SHIP_SHAPE } from './ship/shipShape';
-import { generateWorld, type WorldSpec } from './world/worldGen';
+import { courseToPortRad, generateWorld, type WorldSpec } from './world/worldGen';
 import { WorldColliders, shipMotion } from './world/worldPhysics';
 
 /** Evento que sale de la simulación por `drainEvents` (PLAN.md §1.4). */
@@ -96,11 +96,15 @@ export class Simulation {
    * jugador (teclas R/F/X y flechas, tests). Desactivado por defecto: solo manda quien ocupa el puesto (PLAN.md M4.4).
    */
   private debugDirectControl = false;
+  /** true tras `dispose()`: la sim ya no tiene mundos Rapier y no puede usarse. */
+  private disposed = false;
   readonly entityIds = new EntityIds();
 
   private constructor(seed: number) {
-    this.shipSystem = new ShipSystem(seed, this.bus);
-    this.stormCalendar = Weather.create(seed, { courseToPortRad: TUNING.weather.courseToPortRad });
+    const worldSpec = generateWorld(seed);
+    const course = courseToPortRad(worldSpec);
+    this.shipSystem = new ShipSystem(seed, this.bus, course);
+    this.stormCalendar = Weather.create(seed, { courseToPortRad: course });
     this.state = {
       ...createInitialState(seed),
       spinAngle: 0,
@@ -109,7 +113,7 @@ export class Simulation {
       controls: this.shipSystem.snapshot(null),
     };
     this.physics = new PhysicsWorld();
-    this.worldSpec = generateWorld(seed);
+    this.worldSpec = worldSpec;
     this.worldColliders = new WorldColliders(this.physics, this.worldSpec);
     this.deck = DeckWorld.create();
     this.playerSystem = new PlayerSystem(this.deck, this.physics);
@@ -152,6 +156,7 @@ export class Simulation {
 
   /** Registra un jugador y lo coloca en cubierta (M4.2). */
   addPlayer(slot: PlayerSlot): void {
+    this.assertAlive('addPlayer');
     if (this.slots.has(slot.id)) {
       throw new Error(`addPlayer: el jugador ${slot.id} ya existe`);
     }
@@ -164,6 +169,7 @@ export class Simulation {
    * y, más adelante, la generación de botín (M7). Devuelve su id.
    */
   placeItem(defId: ItemDefId, x: number, z: number, level: 'deck' | 'hold'): number {
+    this.assertAlive('placeItem');
     const floorY = level === 'hold' ? SHIP_SHAPE.hold.floorY : SHIP_SHAPE.deckY;
     const id = this.entityIds.create();
     this.state.items.push(restingWorldItem(id, { defId, liters: 0 }, x, z, floorY));
@@ -172,6 +178,7 @@ export class Simulation {
 
   /** Coloca a un jugador en una pose (solo pruebas y capturas, M4.6). Ver `PlayerSystem.place`. */
   placePlayer(id: PlayerId, pose: PlacePose): void {
+    this.assertAlive('placePlayer');
     const p = this.state.players.find((q) => q.id === id);
     if (!p) throw new Error(`placePlayer: no hay jugador ${id}`);
     this.playerSystem.place(p, pose);
@@ -182,6 +189,7 @@ export class Simulation {
    * con la proa hacia el puerto (PLAN.md M5.3); `options` solo fija calado (`keelYM`) y escora (`rollRad`).
    */
   spawnShip(options: ShipSpawnOptions = {}): void {
+    this.assertAlive('spawnShip');
     if (this.ship) {
       throw new Error('spawnShip: el barco ya existe');
     }
@@ -202,6 +210,7 @@ export class Simulation {
    * Mantiene la altura y deja la escora a cero.
    */
   placeShipForTest(x: number, z: number, yawRad: number, speedMs: number): void {
+    this.assertAlive('placeShipForTest');
     if (!this.ship) throw new Error('placeShipForTest: el barco no existe');
     const body = this.ship.body;
     const y = this.ship.pose().pos.y;
@@ -217,6 +226,7 @@ export class Simulation {
    * (vela, timón, ancla), paso físico y publicación del estado.
    */
   step(rawInputs: Map<PlayerId, PlayerInputFrame>): void {
+    this.assertAlive('step');
     // Con la partida terminada la sim sigue (barco, agua, cinemática) pero ignora las órdenes de los jugadores (M6.5).
     const inputs = this.state.phase === 'playing' ? rawInputs : new Map<PlayerId, PlayerInputFrame>();
     this.state.tick += 1;
@@ -306,16 +316,39 @@ export class Simulation {
    * barco/ancla y después los de contacto; cada grupo en orden de emisión.
    */
   drainEvents(): SimEvent[] {
+    this.assertAlive('drainEvents');
     return [...this.bus.drain(), ...this.contactBus.drain(), ...this.hullBus.drain(), ...this.ruleBus.drain()];
   }
 
   /** Estado actual (referencia viva, no una copia). */
   getState(): SimulationState {
+    this.assertAlive('getState');
     return this.state;
+  }
+
+  /**
+   * Libera la memoria WASM de Rapier (mundo de la cubierta y mundo del mar). Idempotente. Tras esto, cualquier
+   * método que toque el mundo lanza un error; crear otra simulación con `Simulation.create` es lo correcto.
+   */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.deck.dispose();
+    this.physics.dispose();
+  }
+
+  /** true si `dispose()` ya se llamó. */
+  isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  private assertAlive(method: string): void {
+    if (this.disposed) throw new Error(`Simulation.${method}: la simulación ya fue liberada con dispose()`);
   }
 
   /** Hash determinista del estado completo (incluye la semilla). */
   hash(): number {
+    this.assertAlive('hash');
     return hashState(this.state);
   }
 }

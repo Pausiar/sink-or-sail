@@ -100,8 +100,8 @@ export const TUNING = {
     /** Posición vertical de las ranuras bajo flotación (m por debajo de la flotación). */
     holeBelowDepthM: 0.5,
     /** Ranuras bajo flotación: rango longitudinal (m, desde popa a proa). */
-    holeBelowZFromM: -5.6,
-    holeBelowZToM: 5.6,
+    holeBelowZFromM: -4.0,
+    holeBelowZToM: 4.0,
     /** Altura de las ranuras sobre flotación (m sobre la flotación). */
     holeAboveHeightM: 0.6,
     /** Ranuras sobre flotación: rango longitudinal (m). */
@@ -118,7 +118,7 @@ export const TUNING = {
     benchZ: 2.5,
     benchSizeM: [1.6, 0.8, 0.5] as const,
     /** Caja de tablas en la bodega: posición (x, z) y tamaño (m). */
-    plankBoxX: 0.9,
+    plankBoxX: 1.2,
     plankBoxZ: 2.5,
     plankBoxSizeM: [1, 0.6, 0.6] as const,
     /** Espejo de la bodega: posición z (pared de popa) y tamaño ancho x alto (m). */
@@ -227,12 +227,10 @@ export const TUNING = {
       /** El cambio se interpola en al menos 20 s; si es grande, tarda lo necesario para no pasar de maxTurnRateDegPerS. */
       walkRampS: 20,
       maxTurnRateDegPerS: 2,
-      /** La dirección base nunca a menos de 40° de la dirección de la que vendría el viento desde el rumbo al puerto. */
-      portNoGoDeg: 40,
-      portNoGoTurnDeg: 60,
+      /** La dirección base nunca a menos de 65° de la dirección de la que vendría el viento desde el rumbo al puerto. */
+      portNoGoDeg: 65,
+      portNoGoTurnDeg: 70,
     },
-    /** Rumbo directo de la salida al puerto (rad, convenio dirRad: (cos, sin) sobre (x, z)). +Z = PI/2. Temporal hasta M5. */
-    courseToPortRad: Math.PI / 2,
     storms: {
       startMinS: 360,
       startMaxS: 1320,
@@ -498,5 +496,68 @@ export const TUNING = {
     railReachM: 1.5,
     /** Radio de la esfera del imbornal con que el rayo lo apunta (m). */
     scupperRadiusM: 0.5,
+  },
+  /**
+   * Bot de navegación headless (PLAN.md M6.8). Lo usa src/sim/bots/sailorBot.ts. Ángulos en grados, distancias en m,
+   * tiempos en s, litros en L. Los ganancias de control son del bot, no de la física.
+   */
+  sailorBot: {
+    /** Bordos: si el rumbo directo al puerto queda a menos de tackTriggerDeg del viento real, se alterna ±tackAngleDeg. */
+    tackTriggerDeg: 50,
+    tackAngleDeg: 55,
+    /** Distancia recorrida en cada bordo antes de cambiar de amura. */
+    tackSpacingM: 300,
+    /** Barco clavado: velocidad por debajo de pinSpeedMs durante pinS con la vela izada; arría la vela freeS (M6.8, bot). */
+    pinSpeedMs: 0.3,
+    pinS: 8,
+    freeS: 5,
+    /** Fuera de ceñida: rumbo a menos de esto del viento (grados) se abate hacia el lado de la proa. */
+    /** Rumbo deseado mínimo respecto al viento (grados): la desviación por obstáculos no entra en la zona sin navegación. */
+    closeHauledDeg: 50,
+    outOfIronsDeg: 45,
+    /** Mirada por delante para esquivar: si el rumbo corta una isla o roca en este tramo, se desvía. */
+    lookAheadM: 120,
+    avoidDeviationDeg: 25,
+    /** Semianchura del pasillo de paso alrededor de la proa: manga del barco más margen (m). */
+    corridorHalfWidthM: 8,
+    /** Timón: ganancias del control de rumbo (ángulo de timón deseado = Kp·error + Kd·tasa de guiñada). */
+    steerKpRudderPerRad: 1.75,
+    steerKdRudderPerRadPerS: 3,
+    /** Velocidad de la rueda por radián de error de ángulo de timón (1 = girar a tope con 1 rad de error). */
+    steerWheelGainPerRad: 4,
+    /** Achique: empieza con más de bailStartL en la bodega y para por debajo de bailStopL. */
+    bailStartL: 1500,
+    bailStopL: 1000,
+    /** Achique con prioridad sobre la reparación por encima de este nivel (M6.8, bot). */
+    bailCriticalL: 3000,
+    /** Llegada al punto de alineación con la rampa (m): hay que centrarse de verdad en el eje (M6.8, bot). */
+    axisReachM: 0.1,
+    /** Llegada a los puntos de la ruta planificada en la bodega (m): ajustada para no cortar esquinas (M6.8, bot). */
+    planReachM: 0.15,
+    /** Pie junto a la caja de tablas: distancia hacia popa desde su centro (m). */
+    chestStandOffsetM: 1.3,
+    /** Rejilla de búsqueda de puntos de pie en la bodega (m) y margen desde la barrera de banco y caja (m). */
+    standGridM: 0.2,
+    standMarginM: 0.1,
+    /** Holgura del alcance al elegir un pie (m): el bot llega hasta el alcance menos esto, porque llega con tolerancia. */
+    standReachMarginM: 0.1,
+    /** Llegada precisa a un pie desde el que se mira algo (m): con la tolerancia normal el bot puede quedar fuera de alcance. */
+    preciseArriveM: 0.1,
+    /** Escalera: punto de paso a cada extremo de la rampa, fuera de ella (m), y distancia para darlo por pasado (m). */
+    stairMarginM: 0.2,
+    waypointReachM: 0.5,
+    /** Llegada a un punto de paso (m) y, al desviar la mirada, giro máximo por tick (rad). */
+    arriveM: 0.35,
+    walkYawStepRad: 0.25,
+    lookStepRad: 0.3,
+    /** Sin avanzar en este tiempo, el bot da el objetivo por inalcanzable (s). */
+    stuckS: 4,
+    /** Tablas que hay que tener para cerrar cada tamaño de agujero: se rellena en la caja si faltan. */
+    plankRefillBelow: 3,
+    /** Cubo en el suelo de la bodega al empezar el escenario de prueba (x, z en m): lo recoge el bot cuando hace falta. */
+    bucketStartX: 0,
+    bucketStartZ: 0,
+    /** Tope de duración de una partida simulada (min). Por encima se corta y cuenta como no ganada. */
+    maxRunMin: 40,
   },
 } as const;

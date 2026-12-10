@@ -66,6 +66,14 @@ export interface WorldSpec {
   readonly reef: readonly RockSpec[];
 }
 
+/**
+ * Rumbo directo de la salida al puerto en el convenio de `dirRad` del viento: (cos, sin) sobre (x, z).
+ * Es el origen único de `courseToPortRad` para `Weather` (sim y barco).
+ */
+export function courseToPortRad(spec: Pick<WorldSpec, 'start' | 'port'>): number {
+  return Math.atan2(spec.port.z - spec.start.z, spec.port.x - spec.start.x);
+}
+
 /** Magnitudes medidas sobre un mundo, para comprobar §2.1 con números. */
 export interface WorldMetrics {
   islandCount: number;

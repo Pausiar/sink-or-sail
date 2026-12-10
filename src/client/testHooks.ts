@@ -15,6 +15,8 @@ export interface PerfSample {
   frames: number;
   /** Llamadas de dibujo de la escena principal en el último frame (incluye sombras). */
   drawCalls: number;
+  /** Triángulos dibujados por la escena principal en el último frame (incluye sombras; mide el efecto del LOD). */
+  triangles: number;
 }
 
 /** Punto del plano horizontal (m). */

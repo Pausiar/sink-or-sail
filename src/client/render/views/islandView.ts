@@ -44,6 +44,15 @@ export const ISLAND_VIEW = {
   trunkColor: '#7b5a3c',
   frondColor: '#3d7a34',
   bushColor: '#4f7f38',
+  /**
+   * LOD (M5.5): malla de lodGridN × lodGridN vértices. Debe cumplir (gridN − 1) % (lodGridN − 1) = 0 (65 → 17 da paso de 4 celdas):
+   * los vértices de la malla de LOD son vértices de la malla completa (misma posición, normal y color).
+   */
+  lodGridN: 17,
+  /** Distancia desde la orilla de la isla (m) a partir de la cual se usa la malla de LOD y se quita la vegetación. */
+  lodNearM: 1200,
+  /** Distancia desde la orilla (m) a partir de la cual la isla entera se oculta (la niebla ya la cubre). */
+  hideFarM: 2200,
 } as const;
 
 /** Círculo de isla (m). */
@@ -195,6 +204,16 @@ export function buildTerrainGeometry(field: IslandField): THREE.BufferGeometry {
       positions[3 * k + 2] = -r + iz * cs;
     }
   }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(gridTriangleIndices(N), 1));
+  geo.computeVertexNormals();
+  geo.setAttribute('color', new THREE.BufferAttribute(terrainColors(field, geo), 3));
+  return geo;
+}
+
+/** Triángulos de una rejilla N × N (índice = ix * N + iz), con la diagonal de sampleIslandHeight. Normales hacia +Y. */
+function gridTriangleIndices(N: number): Uint32Array {
   const indices = new Uint32Array((N - 1) * (N - 1) * 6);
   let o = 0;
   for (let a = 0; a < N - 1; a++) {
@@ -203,7 +222,7 @@ export function buildTerrainGeometry(field: IslandField): THREE.BufferGeometry {
       const i10 = (a + 1) * N + b;
       const i01 = a * N + b + 1;
       const i11 = (a + 1) * N + b + 1;
-      // Mismos triángulos que sampleIslandHeight: (00,01,10) si fu+fv<=1 y (11,10,01) si no. Normales hacia +Y.
+      // Mismos triángulos que sampleIslandHeight: (00,01,10) si fu+fv<=1 y (11,10,01) si no.
       indices[o++] = i00;
       indices[o++] = i01;
       indices[o++] = i10;
@@ -212,12 +231,47 @@ export function buildTerrainGeometry(field: IslandField): THREE.BufferGeometry {
       indices[o++] = i01;
     }
   }
+  return indices;
+}
+
+/**
+ * Malla de LOD (M5.5): submuestreo de la malla completa a lodN × lodN vértices. Cada vértice de LOD copia
+ * posición, normal y color del vértice completo que ocupa la misma posición, así que el color y la luz no
+ * saltan al cambiar de malla; solo cambia la triangulación. Sin vegetación (la quita IslandsView).
+ */
+export function buildTerrainLodGeometry(full: THREE.BufferGeometry, gridN: number, lodN: number): THREE.BufferGeometry {
+  if ((gridN - 1) % (lodN - 1) !== 0) {
+    throw new Error(`LOD: (${gridN} − 1) no es múltiplo de (${lodN} − 1)`);
+  }
+  const step = (gridN - 1) / (lodN - 1);
+  const fullPos = full.getAttribute('position');
+  const fullNrm = full.getAttribute('normal');
+  const fullCol = full.getAttribute('color');
+  const positions = new Float32Array(lodN * lodN * 3);
+  const normals = new Float32Array(lodN * lodN * 3);
+  const colors = new Float32Array(lodN * lodN * 3);
+  for (let a = 0; a < lodN; a++) {
+    for (let b = 0; b < lodN; b++) {
+      const src = a * step * gridN + b * step;
+      const dst = a * lodN + b;
+      for (let c = 0; c < 3; c++) {
+        positions[3 * dst + c] = fullPos.getComponent(src, c);
+        normals[3 * dst + c] = fullNrm.getComponent(src, c);
+        colors[3 * dst + c] = fullCol.getComponent(src, c);
+      }
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(new THREE.BufferAttribute(indices, 1));
-  geo.computeVertexNormals();
-  geo.setAttribute('color', new THREE.BufferAttribute(terrainColors(field, geo), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(gridTriangleIndices(lodN), 1));
   return geo;
+}
+
+/** Distancia (m) desde un punto horizontal a la orilla de una isla (0 dentro del radio). */
+export function shoreDistanceM(px: number, pz: number, isl: { x: number; z: number; r: number }): number {
+  return Math.max(0, Math.hypot(px - isl.x, pz - isl.z) - isl.r);
 }
 
 /** Color por vértice: arena bajo la playa, hierba, roca en pendiente. Fundidos suaves (sin costuras). */
@@ -317,13 +371,30 @@ export function plantMatrix(p: Plant, out: THREE.Matrix4, offset = new THREE.Vec
   );
 }
 
-/** Islas del mundo: terreno, palmeras y arbustos, en coordenadas de la sim (sin desplazamiento de vista). */
+/** Entrada de una isla: sus dos mallas de terreno, su vegetación y su grupo. */
+interface IslandEntry {
+  readonly spec: IslandSpec;
+  readonly group: THREE.Group;
+  readonly mesh: THREE.Mesh;
+  readonly fullGeo: THREE.BufferGeometry;
+  readonly lodGeo: THREE.BufferGeometry;
+  readonly vegetation: THREE.Object3D[];
+  /** Malla de LOD aplicada ahora (null hasta la primera actualización). */
+  lodActive: boolean | null;
+}
+
+/**
+ * Islas del mundo: terreno, palmeras y arbustos, en coordenadas de la sim (sin desplazamiento de vista).
+ * LOD (M5.5): a > lodNearM de la orilla, malla de LOD y sin vegetación; a > hideFarM, la isla entera oculta.
+ * Solo cambia la vista: los colisores de la sim no se tocan.
+ */
 export class IslandsView {
   readonly group = new THREE.Group();
   /** Heightfields de la sim, uno por isla (misma función que la física). */
   readonly fields: IslandField[];
   /** Número de palmeras y arbustos colocados (para pruebas y capturas). */
   readonly counts: { palms: number; bushes: number };
+  private readonly entries: IslandEntry[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly islands: readonly IslandSpec[];
@@ -332,65 +403,88 @@ export class IslandsView {
     this.islands = spec.islands;
     this.fields = spec.islands.map((s) => buildIslandField(s));
 
-    const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    this.materials.push(terrainMat);
-    const allPalms: Plant[] = [];
-    const allBushes: Plant[] = [];
-    spec.islands.forEach((isl, i) => {
-      const field = this.fields[i]!;
-      const terrain = buildTerrainGeometry(field);
-      this.geometries.push(terrain);
-      const mesh = new THREE.Mesh(terrain, terrainMat);
-      mesh.position.set(isl.x, 0, isl.z);
-      mesh.receiveShadow = true;
-      this.group.add(mesh);
-      const palms = placePalms(field, isl);
-      allPalms.push(...palms);
-      allBushes.push(...placeBushes(field, isl, palms));
-    });
-    this.counts = { palms: allPalms.length, bushes: allBushes.length };
-
-    this.addPalms(allPalms);
-    this.addBushes(allBushes);
-  }
-
-  /** Palmeras: un InstancedMesh para troncos y otro para copas (dos llamadas de dibujo en total). */
-  private addPalms(palms: readonly Plant[]): void {
-    if (palms.length === 0) return;
+    // Materiales y geometrías de vegetación compartidos por todas las islas.
+    const terrainMat = this.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
+    const trunkMat = this.track(new THREE.MeshStandardMaterial({ color: ISLAND_VIEW.trunkColor, roughness: 0.9 }));
+    const frondMat = this.track(
+      new THREE.MeshStandardMaterial({ color: ISLAND_VIEW.frondColor, roughness: 0.8, side: THREE.DoubleSide }),
+    );
+    const bushMat = this.track(
+      new THREE.MeshStandardMaterial({ color: ISLAND_VIEW.bushColor, roughness: 0.9, flatShading: true }),
+    );
     const trunk = palmTrunkGeometry();
     const frond = palmFrondGeometry();
-    this.geometries.push(trunk.geometry, frond);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: ISLAND_VIEW.trunkColor, roughness: 0.9 });
-    const frondMat = new THREE.MeshStandardMaterial({ color: ISLAND_VIEW.frondColor, roughness: 0.8, side: THREE.DoubleSide });
-    this.materials.push(trunkMat, frondMat);
-    const trunkMesh = new THREE.InstancedMesh(trunk.geometry, trunkMat, palms.length);
-    const frondMesh = new THREE.InstancedMesh(frond, frondMat, palms.length);
-    const m = new THREE.Matrix4();
-    palms.forEach((p, i) => {
-      trunkMesh.setMatrixAt(i, plantMatrix(p, m));
-      frondMesh.setMatrixAt(i, plantMatrix(p, m, trunk.top));
+    const bush = bushGeometry();
+    this.geometries.push(trunk.geometry, frond, bush);
+
+    let palmTotal = 0;
+    let bushTotal = 0;
+    spec.islands.forEach((isl, i) => {
+      const field = this.fields[i]!;
+      const fullGeo = buildTerrainGeometry(field);
+      const lodGeo = buildTerrainLodGeometry(fullGeo, field.gridN, ISLAND_VIEW.lodGridN);
+      this.geometries.push(fullGeo, lodGeo);
+      const mesh = new THREE.Mesh(fullGeo, terrainMat);
+      mesh.position.set(isl.x, 0, isl.z);
+      mesh.receiveShadow = true;
+
+      const palms = placePalms(field, isl);
+      const bushes = placeBushes(field, isl, palms);
+      palmTotal += palms.length;
+      bushTotal += bushes.length;
+
+      const island = new THREE.Group();
+      island.add(mesh);
+      const vegetation: THREE.Object3D[] = [];
+      if (palms.length > 0) {
+        const m = new THREE.Matrix4();
+        const trunkMesh = new THREE.InstancedMesh(trunk.geometry, trunkMat, palms.length);
+        const frondMesh = new THREE.InstancedMesh(frond, frondMat, palms.length);
+        palms.forEach((p, k) => {
+          trunkMesh.setMatrixAt(k, plantMatrix(p, m));
+          frondMesh.setMatrixAt(k, plantMatrix(p, m, trunk.top));
+        });
+        trunkMesh.instanceMatrix.needsUpdate = true;
+        frondMesh.instanceMatrix.needsUpdate = true;
+        vegetation.push(trunkMesh, frondMesh);
+      }
+      if (bushes.length > 0) {
+        const m = new THREE.Matrix4();
+        const bushMesh = new THREE.InstancedMesh(bush, bushMat, bushes.length);
+        bushes.forEach((p, k) => {
+          // Medio arbusto enterrado: la base queda dentro del terreno.
+          bushMesh.setMatrixAt(k, plantMatrix({ ...p, y: p.y - 0.2 * p.scale }, m));
+        });
+        bushMesh.instanceMatrix.needsUpdate = true;
+        vegetation.push(bushMesh);
+      }
+      island.add(...vegetation);
+      this.group.add(island);
+      this.entries.push({ spec: isl, group: island, mesh, fullGeo, lodGeo, vegetation, lodActive: null });
     });
-    trunkMesh.instanceMatrix.needsUpdate = true;
-    frondMesh.instanceMatrix.needsUpdate = true;
-    this.group.add(trunkMesh, frondMesh);
+    this.counts = { palms: palmTotal, bushes: bushTotal };
   }
 
-  /** Arbustos: un InstancedMesh para todos. */
-  private addBushes(bushes: readonly Plant[]): void {
-    if (bushes.length === 0) return;
-    const geo = bushGeometry();
-    const mat = new THREE.MeshStandardMaterial({ color: ISLAND_VIEW.bushColor, roughness: 0.9, flatShading: true });
-    this.geometries.push(geo);
+  /** Registra un material para liberarlo después. */
+  private track<T extends THREE.Material>(mat: T): T {
     this.materials.push(mat);
-    const mesh = new THREE.InstancedMesh(geo, mat, bushes.length);
-    const m = new THREE.Matrix4();
-    bushes.forEach((p, i) => {
-      // Medio arbusto enterrado: la base queda dentro del terreno.
-      const sunk = { ...p, y: p.y - 0.2 * p.scale };
-      mesh.setMatrixAt(i, plantMatrix(sunk, m));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    this.group.add(mesh);
+    return mat;
+  }
+
+  /**
+   * Aplica el LOD según la distancia de `viewer` (coordenadas de la sim) a la orilla de cada isla.
+   * Llamar por frame; no toca colisiones ni la sim.
+   */
+  update(viewer: { x: number; z: number }): void {
+    for (const e of this.entries) {
+      const d = shoreDistanceM(viewer.x, viewer.z, e.spec);
+      e.group.visible = d <= ISLAND_VIEW.hideFarM;
+      const lod = d > ISLAND_VIEW.lodNearM;
+      if (lod === e.lodActive) continue;
+      e.lodActive = lod;
+      e.mesh.geometry = lod ? e.lodGeo : e.fullGeo;
+      for (const v of e.vegetation) v.visible = !lod;
+    }
   }
 
   /**

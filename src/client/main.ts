@@ -25,6 +25,7 @@ import { RocksView } from './render/views/rockView';
 import { PortView } from './render/views/portView';
 import { type HandsMode, PlayerHandsView } from './render/views/playerHandsView';
 import { interactPrompt, PlayerHud } from './ui/hud';
+import { CompassHud, computeCompass } from './ui/compass';
 import { PointerLockInput } from './input/pointerLock';
 import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
@@ -67,6 +68,9 @@ scene.add(ocean.mesh);
 // Manos del jugador: escena propia, dibujada tras limpiar la profundidad (ver playerHandsView.ts).
 const hands = new PlayerHandsView();
 const hud = new PlayerHud(document.body);
+// Brújula superior (M5.5): rumbo de la cámara, puerto, islas cercanas y viento. Lógica en ui/compass.ts.
+const compass = new CompassHud(document.body);
+const compassFwd = new THREE.Vector3();
 
 /** Jugador local: el que controla el teclado y el ratón de esta pestaña (M3.5 y M4.3). */
 const LOCAL_PLAYER_ID: PlayerId = 0;
@@ -164,7 +168,7 @@ let renderClockS = 0;
 let paused = false;
 let ready = false;
 let frames = 0;
-const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0, drawCalls: 0 };
+const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0, drawCalls: 0, triangles: 0 };
 /** Cámara de inspección (solo pruebas y capturas): pose fija en coordenadas de vista; noFog quita la niebla. */
 let viewOverride: { pos: THREE.Vector3; target: THREE.Vector3; noFog: boolean } | null = null;
 
@@ -228,6 +232,8 @@ function render(alpha: number): void {
   oceanP.shoreCircles = islands.shoreCircles(camera.position, OCEAN_SHORE_MAX);
   ocean.update(camera, timeS, oceanP);
   port.update(camera.position, timeS);
+  // LOD de islas (M5.5): solo vista; la distancia es a la cámara, que es el jugador en primera persona.
+  islands.update(camera.position);
   if (scene.fog instanceof THREE.FogExp2) scene.fog.density = viewOverride?.noFog ? 0 : LOOK_PRESETS[currentLook].fogDensity;
   debugHud?.update(sim.getState().controls);
   // HUD y manos solo en primera persona: en vuelo libre (F1), con un preset fijado o con cámara de inspección.
@@ -235,9 +241,25 @@ function render(alpha: number): void {
   const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
   const firstPersonActive = rig.currentMode === 'game' && !rig.isPinned && me !== undefined && !viewOverride;
   hud.setActive(firstPersonActive);
+  // Brújula (M5.5): visible salvo con un preset fijado (capturas). Rumbo = dirección horizontal de la cámara.
+  compass.setVisible(!rig.isPinned);
+  if (!rig.isPinned) {
+    camera.getWorldDirection(compassFwd);
+    compass.update(
+      computeCompass({
+        headingRad: Math.atan2(compassFwd.x, compassFwd.z),
+        viewer: { x: camera.position.x, z: camera.position.z },
+        port: world.port,
+        islands: world.islands,
+        windDirRad: st.controls.wind.dirRad,
+        windSpeedMs: st.controls.wind.speed,
+      }),
+    );
+  }
   renderer.render(scene, camera);
-  // Llamadas de dibujo de la escena principal (incluye el pase de sombras). Se lee antes de las manos, que reinician el contador.
+  // Llamadas de dibujo y triángulos de la escena principal (incluye el pase de sombras). Se leen antes de las manos, que reinician el contador.
   perf.drawCalls = renderer.info.render.calls;
+  perf.triangles = renderer.info.render.triangles;
   if (firstPersonActive && me) {
     const mode: HandsMode = me.station?.type === 'helm' ? 'helm' : me.frame === 'world' ? 'swim' : 'idle';
     hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship));

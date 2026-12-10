@@ -1,4 +1,4 @@
-import type { EventBase } from '../../shared/types';
+import type { EventBase, PlayerId } from '../../shared/types';
 
 /** Tipo de objeto fijo del mundo con el que choca el barco (PLAN.md M5.3). */
 export type ContactKind = 'rock' | 'island' | 'dock' | 'breakwater';
@@ -48,8 +48,36 @@ export interface StructureChangedEvent extends EventBase {
   readonly delta: number;
 }
 
-/** Eventos de daño del casco (PLAN.md M6.1). */
-export type HullEvent = ShipCollidedEvent | HoleOpenedEvent | StructureChangedEvent;
+/**
+ * Un agujero se parchea (`closed`) o la brea lo reduce a pequeño (`closed` false). `holeId` es la ranura
+ * (PLAN.md M6.4).
+ */
+export interface HolePatchedEvent extends EventBase {
+  readonly type: 'HolePatched';
+  readonly holeId: number;
+  readonly playerId: PlayerId;
+  readonly closed: boolean;
+}
+
+/** Motivo de la derrota (PLAN.md §2.4 y M6.5): el barco se parte, o se hunde por la inundación. */
+export type DefeatReason = 'structure' | 'sinking';
+
+/** Victoria: el barco entra en la zona de la bocana del puerto (PLAN.md §2.1, M6.5). */
+export interface VictoryEvent extends EventBase {
+  readonly type: 'Victory';
+}
+
+/** Derrota con su motivo (PLAN.md M6.5). */
+export interface DefeatEvent extends EventBase {
+  readonly type: 'Defeat';
+  readonly reason: DefeatReason;
+}
+
+/** Eventos de fin de partida (PLAN.md M6.5). */
+export type RuleEvent = VictoryEvent | DefeatEvent;
+
+/** Eventos de daño y reparación del casco (PLAN.md M6.1 y M6.4). */
+export type HullEvent = ShipCollidedEvent | HoleOpenedEvent | StructureChangedEvent | HolePatchedEvent;
 
 /** Evento sin `seq`, que asigna la cola al emitirlo. Distributivo: conserva los campos de cada tipo. */
 export type WithoutSeq<E> = E extends unknown ? Omit<E, 'seq'> : never;

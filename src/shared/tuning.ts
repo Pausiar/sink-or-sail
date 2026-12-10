@@ -205,6 +205,8 @@ export const TUNING = {
     capstanRadiusM: 0.6,
     ladderRadiusM: 0.8,
     hatchRadiusM: 0.8,
+    /** Caja de tablas de la bodega (M6.3). */
+    plankChestRadiusM: 0.6,
     /** Distancia del puesto al punto donde se planta el jugador, hacia el centro del barco (m). */
     standOffsetM: 0.8,
     /** Un jugador en puesto lo suelta si se aleja de él más de esta distancia (m). */
@@ -454,5 +456,47 @@ export const TUNING = {
     alarmL: 4800,
     /** Agua a la que empieza el hundimiento (L). */
     sinkL: 6000,
+  },
+  /** Reglas de victoria y derrota (PLAN.md §2.1, §2.4 y M6.5). Lo usa src/sim/director/rules.ts. */
+  rules: {
+    /** Radio de la zona de victoria alrededor de la bocana del puerto (m). */
+    victoryRadiusM: 80,
+    /** Segundos desde que empieza el hundimiento hasta la derrota (§2.4). */
+    sinkDelayS: 6,
+  },
+  /** Inventario y objetos de mano (PLAN.md §2.5 y M6.3). Lo usan src/sim/player/inventory.ts y src/sim/items. */
+  inventory: {
+    /** Ranuras de inventario (teclas 1–5, §2.5). */
+    slotCount: 5,
+    /** Tablas al empezar (contador aparte, máx. 20: §2.4 y aceptación M6.3). */
+    startPlanks: 6,
+    plankMax: 20,
+    /** Tope del contador de brea (decisión M6.3: no fijado en el plan). */
+    tarMax: 20,
+    /** Tablas que da una pila en el suelo y tablas que da la caja de la bodega en cada uso. */
+    plankStackPlanks: 4,
+    plankBoxBatch: 6,
+    /** Velocidad inicial al lanzar un objeto (m/s) y radio de la esfera con que el rayo detecta un objeto (m). */
+    throwSpeedMs: 6,
+    itemRadiusM: 0.3,
+  },
+  /** Parchear y achicar (PLAN.md §2.4 y M6.4). Lo usa src/sim/ship/repair.ts. Tiempos en s, distancias en m. */
+  repair: {
+    /** Alcance del rayo al agujero (≤ 1,6 m, §2.4) y radio de la esfera con que se apunta. */
+    reachM: 1.6,
+    holeRadiusM: 0.4,
+    /** Tiempo de parche con tablas por tamaño, y tablas que consume al cerrarlo (§2.4). */
+    patchS: { small: 1.5, medium: 2.5, large: 4.0 },
+    planks: { small: 1, medium: 2, large: 3 },
+    /** Brea: cierra un agujero pequeño o reduce un mediano a pequeño, en este tiempo y sin tablas (§2.4). */
+    tarS: 1.0,
+    /** Cubo (§2.4): capacidad, llenar, vaciar, agua mínima en la bodega para llenar, y distancia a la borda. */
+    bucketCapacityL: 15,
+    bucketFillS: 0.6,
+    bucketEmptyS: 0.5,
+    bucketFillMinL: 100,
+    railReachM: 1.5,
+    /** Radio de la esfera del imbornal con que el rayo lo apunta (m). */
+    scupperRadiusM: 0.5,
   },
 } as const;

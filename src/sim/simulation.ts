@@ -4,11 +4,13 @@ import { WAVE_SCALE } from '../shared/waves';
 import type { PlayerId } from '../shared/types';
 import { DT } from './core/clock';
 import { EntityIds } from './core/entityIds';
-import { EventBus, type HullEvent } from './core/events';
+import { EventBus, type HullEvent, type RuleEvent } from './core/events';
 import { type GameState, createInitialState, hashState } from './core/state';
 import type { ShipContactEvent } from './core/events';
 import { applyShipContacts } from './ship/hull';
-import { stepFlooding } from './ship/flooding';
+import { floodMassKg, stepFlooding } from './ship/flooding';
+import { aimedHole, stepRepair } from './ship/repair';
+import { evaluateRules } from './director/rules';
 import { Weather } from './world/weather';
 import { DeckWorld } from './physics/deckWorld';
 import { PhysicsWorld, initRapier } from './physics/physicsWorld';
@@ -20,11 +22,14 @@ import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
 import { stepStations } from './player/interaction';
+import { restingWorldItem, stepPlayerItems, stepWorldItems } from './items/pickups';
+import type { ItemDefId } from './items/itemDefs';
+import { SHIP_SHAPE } from './ship/shipShape';
 import { generateWorld, type WorldSpec } from './world/worldGen';
 import { WorldColliders, shipMotion } from './world/worldPhysics';
 
 /** Evento que sale de la simulación por `drainEvents` (PLAN.md §1.4). */
-export type SimEvent = AnchorEvent | ShipContactEvent | HullEvent;
+export type SimEvent = AnchorEvent | ShipContactEvent | HullEvent | RuleEvent;
 
 /** Cuaternión (x, y, z, w) de una rotación alrededor de +Y (rumbo). */
 function yawQuat(yawRad: number): { x: number; y: number; z: number; w: number } {
@@ -73,6 +78,8 @@ export class Simulation {
   private readonly contactBus = new EventBus<ShipContactEvent>();
   /** Daño del casco por choque: colisión, agujeros y estructura (PLAN.md M6.1). */
   private readonly hullBus = new EventBus<HullEvent>();
+  /** Victoria y derrota (PLAN.md M6.5). */
+  private readonly ruleBus = new EventBus<RuleEvent>();
   /**
    * Calendario de tormentas para la inundación (M6.2). Es el mismo que el de `ShipSystem` (misma semilla y
    * stream); se guarda aquí porque `ShipSystem` no expone sus tormentas.
@@ -152,6 +159,17 @@ export class Simulation {
     this.state.players.push(this.playerSystem.spawnOnDeck(slot.id));
   }
 
+  /**
+   * Pone un objeto en reposo en (x, z) del barco, en cubierta o en el suelo de la bodega (M6.3). Lo usan las pruebas
+   * y, más adelante, la generación de botín (M7). Devuelve su id.
+   */
+  placeItem(defId: ItemDefId, x: number, z: number, level: 'deck' | 'hold'): number {
+    const floorY = level === 'hold' ? SHIP_SHAPE.hold.floorY : SHIP_SHAPE.deckY;
+    const id = this.entityIds.create();
+    this.state.items.push(restingWorldItem(id, { defId, liters: 0 }, x, z, floorY));
+    return id;
+  }
+
   /** Coloca a un jugador en una pose (solo pruebas y capturas, M4.6). Ver `PlayerSystem.place`. */
   placePlayer(id: PlayerId, pose: PlacePose): void {
     const p = this.state.players.find((q) => q.id === id);
@@ -198,13 +216,34 @@ export class Simulation {
    * Avanza un tick. Orden (PLAN.md §1.3): viento, hidrostática (boyancia y arrastre), controles del barco
    * (vela, timón, ancla), paso físico y publicación del estado.
    */
-  step(inputs: Map<PlayerId, PlayerInputFrame>): void {
+  step(rawInputs: Map<PlayerId, PlayerInputFrame>): void {
+    // Con la partida terminada la sim sigue (barco, agua, cinemática) pero ignora las órdenes de los jugadores (M6.5).
+    const inputs = this.state.phase === 'playing' ? rawInputs : new Map<PlayerId, PlayerInputFrame>();
     this.state.tick += 1;
     this.state.timeS = this.state.tick * DT;
     spinnerSystem(this.state, DT);
     this.shipSystem.advanceWind(DT);
+    // Agua de la bodega antes de los objetos y el achique: si cambia, la masa del barco se actualiza (M6.4).
+    const floodBefore = this.state.hull.floodL;
+    // Objetos (M6.3): los sueltos caen con la gravedad local del barco; cada jugador usa sus teclas de objeto.
+    stepWorldItems(this.state.items, localGravity(this.state.ship?.quat ?? null));
+    const hull = this.state.hull;
+    for (const p of this.state.players) {
+      stepPlayerItems(p, inputs.get(p.id) ?? emptyInputFrame(), this.state.items, () => this.entityIds.create(), {
+        aimsHole: aimedHole(p, hull) !== null,
+        // Un cubo lleno que se suelta o lanza en la bodega devuelve su agua (M6.4).
+        spill: (liters, level) => {
+          if (level === 'hold') hull.floodL += liters;
+        },
+      });
+    }
     // Puestos (M4.4): el timón y el cabrestante dan órdenes al barco según quién los ocupa.
     const orders = stepStations(this.state.players, inputs);
+    // Parche y cubo (M6.4): mantener E, con el progreso del jugador y su inventario.
+    for (const p of this.state.players) {
+      for (const e of stepRepair(p, inputs.get(p.id) ?? emptyInputFrame(), hull)) this.hullBus.emit(e);
+    }
+    if (this.ship && hull.floodL !== floodBefore) this.ship.setExtraMassKg(floodMassKg(hull.floodL));
     const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
     if (this.ship) {
       this.ship.applyHydrodynamics((x, z) => waterHeightWorld(env, x, z));
@@ -242,6 +281,8 @@ export class Simulation {
       );
       if (flood.changed) this.ship.setExtraMassKg(flood.massKg);
     }
+    // Reglas (M6.5): victoria o derrota con la pose, el casco y el agua ya integrados en este tick.
+    for (const e of evaluateRules(this.state, this.worldSpec.port)) this.ruleBus.emit(e);
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
     // Jugadores a pie: la gravedad local sale de la orientación del barco ya integrada en este tick.
     // El mar (M4.5) se consulta con el mismo estado de agua que usa el barco.
@@ -265,7 +306,7 @@ export class Simulation {
    * barco/ancla y después los de contacto; cada grupo en orden de emisión.
    */
   drainEvents(): SimEvent[] {
-    return [...this.bus.drain(), ...this.contactBus.drain(), ...this.hullBus.drain()];
+    return [...this.bus.drain(), ...this.contactBus.drain(), ...this.hullBus.drain(), ...this.ruleBus.drain()];
   }
 
   /** Estado actual (referencia viva, no una copia). */

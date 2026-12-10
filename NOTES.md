@@ -271,3 +271,55 @@
 - Desviación: el test de inundación con 780 L y 3 medianos inyecta los agujeros directamente en `getState().hull.holes` (en la ranura bajo flotación elegida), no por contacto. Los agujeros por contacto se prueban en `hull.test.ts`.
 - Defectos plantados (revertidos, ficheros idénticos a la copia): signo de v_n → 9 de 18 pruebas de `hull.test.ts` fallan. Signo de la comparación agua-ranura → 6 de 12 de `flooding.test.ts` fallan.
 - Pendiente (M6.3+): la mejora "Casco reforzado" (M11) no está implementada; la derrota por estructura 0 es M6.5.
+
+## M6.3 (objetos de mano y caja de tablas)
+- Decisión: la mano es el objeto de la ranura activa (`inventory.selected`). Coger (E) lo deja en la ranura activa si está vacía, o en la primera libre. Sin ranura libre no se coge.
+- Decisión: `PlayerInputFrame` ya tenía `drop`, `throw` y `slot`: no se añadió ningún campo. E, G y Q se usan por flanco (`useHeld`, `dropHeld`, `throwHeld` en `PlayerState`), así que sirven tanto para pulsos como para teclas sostenidas.
+- Decisión: tablas y brea son contadores aparte (§2.5). Pila de tablas = 4 tablas (`plankStackPlanks`), caja de la bodega = 6 tablas por uso (`plankBoxBatch`), tope 20. Brea: tope 20 (`tarMax`, el plan no lo fija). El contador del jugador empieza en 6 (aceptación M6.3); §2.4 dice "tablas iniciales 6 en una caja": se ha tomado el contador.
+- Decisión: la caja solo da tablas con los pies bajo la cubierta. Es un interactuable más de `DECK_INTERACTABLES` con `centerY` propio (la caja está en la bodega, no a la altura de cubierta).
+- Decisión: objeto lanzado = partícula balística en coordenadas locales con la gravedad local del barco. Cae al suelo de su nivel (cubierta o suelo de la bodega) y queda quieta: no rueda, no choca con el casco y no cae al mar. Si sale del perfil del barco se queda en su último punto. Simplificación explícita.
+- Decisión: `Simulation.placeItem(defId, x, z, 'deck'|'hold')` coloca objetos en reposo (pruebas ahora; botín en M7).
+- Desviación de cliente (NO tocado): `src/client/input/localInput.ts` no mapea G, Q ni 1–5, y E llega como pulso de un tick. Hasta que el cliente lo cambie, soltar, lanzar y cambiar de ranura solo funcionan con entradas guionizadas, y "mantener E" (M6.4) no se puede hacer desde teclado.
+- Medido (`tests/unit/inventory.test.ts`, 6/6): caja 5 usos desde la bodega → contador 6, 12, 18, 20, 20, 20. Cubo: coger, ranura 2 (mano vacía), ranura 1 (cubo en mano). Defecto plantado (sin tope en `addCapped`): el test de la caja falla con 36 > 20; revertido, ficheros idénticos.
+- Cambio mínimo fuera de la lista: `tests/unit/hud.test.ts` (fixture de `PlayerState`) recibe los campos nuevos con sus valores por defecto. `interaction.ts` exporta `raySphereT`.
+
+## M6.4 (parchear y achicar)
+- Decisión: `src/sim/ship/repair.ts` (`stepRepair`). El progreso es `PlayerState.work` (ticks seguidos con E). Soltar E lo borra. Se cambia de agujero, método o tipo de trabajo → de cero.
+- Decisión: la E de parche es el nivel `interact` (mantener), no el flanco. El flanco de E solo sirve para coger objetos y la caja (`useHeld`). Un agujero apuntado no coge objetos (`aimsHole`).
+- Decisión: tablas y brea se gastan al terminar, no al empezar. Medido: parche mediano cierra en el tick 150 (2,500 s), gasta 2 tablas (6 → 4). Soltar a 2,0 s (120 ticks): el agujero sigue, 6 tablas, y al volver a E cierra en el tick 280 = 131 + 150 − 1 (empieza de cero).
+- Decisión: el parche usa tablas si hay suficientes; si no, brea: cierra un pequeño (1,0 s) o reduce un mediano a pequeño (1,0 s, `HolePatched` con `closed: false`). Grande: solo tablas. El plan no fija el orden de preferencia.
+- Decisión: `HolePatched{holeId, playerId, closed}` (holeId = id de la ranura). `closed` distingue el cierre de la reducción con brea.
+- Decisión: el agujero se apunta con el rayo desde los ojos, alcance 1,6 m (§2.4) y esfera de 0,4 m. Medido: el agujero de prueba a 1,44 m del ojo.
+- Decisión: cubo llenar = E 0,6 s en la bodega con agua ≥ 100 L. No necesita mirar nada. Vaciar = E 0,5 s mirando un imbornal (en la bodega) o junto a la borda (≤ 1,5 m, en cubierta). El agua del cubo lleno que se suelta o se lanza en la bodega vuelve a la bodega. En cubierta se pierde. Lanzar un cubo lleno lo vierte en el momento del lanzamiento (decisión, no está en el plan).
+- Decisión: `Simulation` ajusta la masa del barco cuando cambia el agua fuera del flujo de inundación (`floodBefore`), porque el cubo baja `floodL` en el mismo tick.
+- Decisión (ciclo del cubo): el guion de 30 s lleva un paseo de 2,5 m hasta el imbornal y vuelta (1 tick de pausa entre acciones), con un giro de yaw solo para vaciar. Sin paseo, el ciclo de 1,1 s daría ~400 L; el rango 180–250 L corresponde a un ciclo de ~2,3 s, es decir, con desplazamiento. Medido: 13 llenados de 15 L en 30 s, 195 L retirados de la bodega, 13 vaciados, cubo vacío al final.
+- Medido: `tests/unit/repair.test.ts` 4/4 (parche 150 ticks; soltar 120 ticks sin consumo; brea 60 ticks; ciclo 195 L).
+- Defecto plantado (no reiniciar el progreso al soltar E en `stepRepair`): falla `soltar E a 2,0 s` con 30 < 149 ticks. Revertido, fichero idéntico al original.
+- Observación no resuelta: en un diagnóstico temprano apareció `planksLeft=40` en el escenario de soltar a 2,0 s. Repetido con el mismo código y guion, sale 4 en dos ejecuciones iguales. Con el código actual el contador no puede superar 20 (`addCapped`). No se ha encontrado la causa de aquella lectura.
+- Pendiente de cliente: `localInput.ts` manda E como pulso de un tick (M4.6), así que mantener E para parchear no llega desde el teclado hasta que el cliente envíe el estado sostenido. No se ha tocado `src/client`.
+
+## M6.5 (reglas de victoria y derrota)
+- Decisión: `src/sim/director/rules.ts` (`evaluateRules`), llamado al final de cada tick, con la pose, el casco y el agua ya integrados. Orden: 1) estructura ≤ 0 → derrota inmediata; 2) barco a ≤ 80 m de la bocana (`worldSpec.port`) → victoria; 3) hundimiento con 6 s → derrota. La victoria no tiene prioridad sobre una derrota del mismo tick por estructura.
+- Decisión: la fase es `'playing' | 'won' | 'lost'` (PLAN.md §1.4). Antes era `'lobby' | 'playing' | 'ended'` sin uso fuera de `state.ts`. La partida empieza en `'playing'`.
+- Decisión: con la fase distinta de `playing`, `Simulation.step` sustituye el mapa de entradas por uno vacío. Así los jugadores no actúan ni toman puestos, y el barco, el agua y el reloj siguen. Las reglas no vuelven a emitir fin.
+- Eventos: `Victory` y `Defeat{reason: 'structure' | 'sinking'}` (`RuleEvent` en `events.ts`, bus propio, incluidos en `drainEvents`).
+- Medido: hundimiento a 6000 L empieza en t = 0,0167 s; `lost` en t = 6,0167 s, es decir, 360 ticks y 6,0000 s exactos. Estructura a 0 → `lost` en el mismo tick (`reason: structure`). Teletransporte a 120 m de la bocana: sigue `playing`; a 30 m: `won` en el primer tick, con un solo `Victory`.
+- Defecto plantado (umbral de hundimiento en 3 s en lugar de 6 s): falla `forzar 6000 L → lost tras 6 s` con 3 > 0,0167. Revertido, fichero idéntico.
+- Pendiente: `director/` solo tiene reglas; el director de eventos de M10 no existe todavía.
+
+## M6.6 (vistas de agujeros, agua interior y chorros)
+- Decisión: `holeView.ts` dibuja cada agujero con decal oscuro astillado (contorno de 16 vértices, radio por área de §2.4) y astillas (una malla fusionada por cara). La cara interior de una ranura bajo la flotación es la piel; la de una ranura sobre la flotación es la pared interior de la bodega (la cavidad entre pared y piel no se ve desde dentro).
+- Decisión: parche = 1/2/3 tablas (pequeño/mediano/grande) en cruz, solo por fuera. La sim no tiene el campo de parche (`HoleState` no lo incluye; M6.4 pendiente): `HoleView.setPatched` lo fija desde el hook `setPatched` (solo DEV o VITE_TEST). Cuando M6.4 añada el campo, `HoleView.update` debe leerlo.
+- Decisión: `floodView.ts` construye el plano en coordenadas locales con y(x,z) = nivel − (nx·x + nz·z)/ny, donde n = q⁻¹·ŷ: es horizontal en mundo. Nivel = suelo + (floodL / sinkL)·(topY − 0,05 − suelo). Los vértices fuera de la sección del casco (`hullHalfWidthAt` − 0,03 m) se pliegan a x = 0 en el mismo plano. Sin agua si ny < 0,2.
+- Medido (`floodCheck` en scratch, fuera del repo): 0 de 24 570 vértices fuera del casco con escoras 0–25°, cabeceos ±6° y 7 niveles (0 a 5900 L); margen mínimo 1,2 cm.
+- Decisión: `waterJets.ts` solo para agujeros bajo la flotación. Presión = profundidad bajo el mar en el agujero (`waterHeightAt`, el mismo del océano). Velocidad v = √(2·g·d). Cilindro de entrada: radio = 0,7 · radio del agujero, longitud = min(1,4 m; 0,22 s · v). Gotas de entrada = 70·área·v por segundo; espuma = 90·área·v por segundo.
+- Desviación: la espuma no sale de la superficie encima del agujero, porque ese punto cae dentro de la silueta del casco y no se vería desde fuera. Sale en la línea de flotación del costado, 0,2 m fuera, a la altura en z del agujero. Es visual, no física.
+- Decisión: el chorro de entrada va hacia dentro del casco (el agua entra por el agujero); el cilindro es invisible desde fuera y se ve desde la bodega.
+- Decisión: `splash.ts` salpica en `ShipContact` con |relVelNormal| ≥ 0,8 m/s (intensidad = velocidad / 4,5 m/s), como mucho una salpicadura por objeto cada 0,25 s de sim; y en `HoleOpened`, en la ranura. Consume los eventos en `stepOnce` (única lectura de `drainEvents`); el hook `events()` devuelve un registro acotado a 500 eventos.
+- Decisión: todo lo cosmético usa `clientHash01` (RNG propio por índice, sin `Math.random`); la sim no cambia.
+- Decisión: `?roll=<grados>` (solo DEV o VITE_TEST) pasa `rollRad` a `spawnShip` para la captura de escora.
+- Decisión: `HOLE_LOOK.areaM2` copia las áreas de §2.4 (0,12 / 0,30 / 0,65 m²) para dibujar el radio. Es un duplicado de diseño; pasarlo a `tuning.ts` queda pendiente (fuera de la lista de archivos de M6.6).
+- Medido, capturas `captures/M6`: draw calls 44 (hole-outside), 36 (hole-inside), 58 (flood-40), 36 (patched); límite 250. renderMs ≤ 3 ms (swiftshader). Escora real de flood-40: 8,3–8,5° (el roll inicial de 10° se corrige con la estabilidad de la sim).
+- Limitación: las salpicaduras al chocar tienen código y compilan, pero no tienen captura ni prueba visual.
+- Limitación: la bodega solo recibe luz por la escotilla; el agua se distingue por el shader, no por la iluminación.
+- Pendiente: `npm run e2e` de verificación. La única ejecución de esta tanda falló por mi error: un `npm run build` sin `VITE_TEST=1` sobrescribió `dist/`, que el e2e reutiliza. Se rehízo `dist/` con `VITE_TEST=1`; falta una ejecución limpia.

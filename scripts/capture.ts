@@ -5,7 +5,8 @@
  * captura es de un solo color. El servidor se para siempre al terminar.
  * `--milestone M3` (M3.6, vela) usa escenas de viento e izado en vez de la malla look × cámara:
  * captures/M3/{beam-reach,head-to-wind,reefed,deck}.png. `--milestone M5` (M5.4) usa la semilla 1:
- * captures/M5/{start,island-medium,port,aerial,rock-near}.png.
+ * captures/M5/{start,island-medium,port,aerial,rock-near}.png. `--milestone M6` (M6.6) usa la semilla 1 y los hooks de
+ * prueba para abrir agujeros y fijar el agua: captures/M6/{hole-outside,hole-inside,flood-40,patched}.png.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { CHROMIUM_ARGS, chromiumExecutable } from '../tests/e2e/helpers/launch';
+import * as THREE from 'three';
 import { allRocks } from '../src/client/render/views/rockView';
 import { SHIP_SHAPE } from '../src/sim/ship/shipShape';
 import { generateWorld, type IslandSpec } from '../src/sim/world/worldGen';
@@ -392,6 +394,130 @@ async function captureWorldScenes(browser: Browser, baseUrl: string, outDir: str
   await probe.close();
 }
 
+/** Escenas de casco (M6.6): semilla 1, barco en la salida. Agujeros, parche y agua con los hooks de prueba. */
+const HULL_SEED = 1;
+/** Frames de rAF a esperar tras preparar la escena: los chorros y la espuma se integran con el reloj de render. */
+const HULL_SETTLE_FRAMES = 25;
+/** Escena de casco: estado a preparar con los hooks y cámara en coordenadas locales del barco (m; x = babor/estribor, y = arriba, z = proa). */
+interface HullScene {
+  readonly name: string;
+  readonly url: string;
+  readonly holes: readonly { slotId: number; size: 'small' | 'medium' | 'large' }[];
+  readonly floodL?: number;
+  readonly patched?: readonly number[];
+  readonly eyeLocal: readonly [number, number, number];
+  readonly targetLocal: readonly [number, number, number];
+}
+interface ShipSnap {
+  readonly pos: { x: number; y: number; z: number };
+  readonly quat: { x: number; y: number; z: number; w: number };
+}
+
+/** Pasa un punto de coordenadas locales del barco a mundo, con la pose del último tick de la sim. */
+function localToWorld(pose: ShipSnap, l: readonly [number, number, number]): { x: number; y: number; z: number } {
+  const q = new THREE.Quaternion(pose.quat.x, pose.quat.y, pose.quat.z, pose.quat.w);
+  const v = new THREE.Vector3(l[0], l[1], l[2]).applyQuaternion(q);
+  return { x: v.x + pose.pos.x, y: v.y + pose.pos.y, z: v.z + pose.pos.z };
+}
+
+/**
+ * Escenas de casco (M6.6): captures/M6/{hole-outside,hole-inside,flood-40,patched}.png.
+ * Cada escena recarga la página (estado limpio), prepara la sim con los hooks, espera frames para que
+ * los chorros se llenen y coloca la cámara con la pose real del barco.
+ */
+async function captureHullScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const scenes: readonly HullScene[] = [
+    {
+      // Agujero mediano por fuera (ranura 9, sobre la flotación) y chorro de espuma en el costado (ranura 3, bajo ella).
+      name: 'hole-outside',
+      url: `${baseUrl}?seed=${HULL_SEED}`,
+      holes: [
+        { slotId: 9, size: 'medium' },
+        { slotId: 3, size: 'medium' },
+      ],
+      eyeLocal: [-6.4, 2.4, -3.4],
+      targetLocal: [-1.6, 1.7, -1.2],
+    },
+    {
+      // Desde la bodega, con el chorro de la ranura bajo la flotación (3) entrando por el casco.
+      name: 'hole-inside',
+      url: `${baseUrl}?seed=${HULL_SEED}`,
+      holes: [
+        { slotId: 3, size: 'medium' },
+        { slotId: 4, size: 'medium' },
+      ],
+      // Entre el banco (z 2,5) y la escalera de la escotilla (z -2): la línea de visión queda libre.
+      eyeLocal: [0.9, 2.1, 1.1],
+      targetLocal: [-0.2, 1.3, -0.8],
+    },
+    {
+      // Bodega con 2400 L (40 %) y el barco escorado 10 grados: el agua debe seguir la escora.
+      name: 'flood-40',
+      url: `${baseUrl}?seed=${HULL_SEED}&roll=10`,
+      holes: [],
+      floodL: 2400,
+      eyeLocal: [1.2, 2.4, -2.6],
+      targetLocal: [-0.4, 1.6, 0.4],
+    },
+    {
+      // Agujero mediano por fuera con sus dos tablas en cruz.
+      name: 'patched',
+      url: `${baseUrl}?seed=${HULL_SEED}`,
+      holes: [{ slotId: 9, size: 'medium' }],
+      patched: [9],
+      eyeLocal: [-5.2, 2.6, -2.6],
+      targetLocal: [-2.0, 2.2, -1.4],
+    },
+  ];
+
+  for (const scene of scenes) {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(scene.url);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    await page.evaluate(
+      (sc) => {
+        const g = window.__game;
+        if (!g) throw new Error('window.__game no existe');
+        g.pause();
+        g.openHoles(sc.holes);
+        if (sc.floodL !== undefined) g.setFloodL(sc.floodL);
+        if (sc.patched) g.setPatched(sc.patched);
+        g.step(sc.steps);
+      },
+      { holes: scene.holes, floodL: scene.floodL, patched: scene.patched, steps: STEP_TICKS },
+    );
+    // Espera de frames reales: los chorros y la espuma se integran con el reloj de render, no con los ticks.
+    const target = (await page.evaluate(() => window.__game?.perf().frames ?? 0)) + HULL_SETTLE_FRAMES;
+    await page.waitForFunction((t) => (window.__game?.perf().frames ?? 0) >= t, target, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    const pose = await page.evaluate(() => (window.__game?.state() as { ship: ShipSnap | null } | undefined)?.ship ?? null);
+    if (!pose) throw new Error(`captureHullScenes: sin pose del barco en ${scene.name}`);
+    const eye = localToWorld(pose, scene.eyeLocal);
+    const tgt = localToWorld(pose, scene.targetLocal);
+    await page.evaluate(
+      ([e, t]) => {
+        const g = window.__game;
+        if (!g) throw new Error('window.__game no existe');
+        g.lookFrom(e, t, false);
+        g.step(1);
+      },
+      [eye, tgt] as const,
+    );
+    const file = resolve(outDir, `${scene.name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    const perf = await page.evaluate(() => window.__game?.perf());
+    // Escora del casco (ángulo de la quilla respecto a la vertical) para comparar con el agua de la bodega.
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(pose.quat.x, pose.quat.y, pose.quat.z, pose.quat.w));
+    const tiltDeg = (Math.acos(Math.min(1, Math.max(-1, up.y))) * 180) / Math.PI;
+    console.log(`${scene.name}: ${file}${single ? ' (UN SOLO COLOR)' : ''} drawCalls=${perf?.drawCalls ?? 'n/a'} renderMs=${perf?.renderMs.toFixed(2) ?? 'n/a'} inclinacion=${tiltDeg.toFixed(1)}deg`);
+    if (single) failures.push(`captura de un solo color: ${scene.name}`);
+    await page.close();
+  }
+  await probe.close();
+}
+
 async function main(): Promise<void> {
   const milestone = parseMilestone(process.argv.slice(2));
   const outDir = resolve(ROOT, 'captures', milestone);
@@ -427,6 +553,8 @@ async function main(): Promise<void> {
       await captureHandScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M5') {
       await captureWorldScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M6') {
+      await captureHullScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

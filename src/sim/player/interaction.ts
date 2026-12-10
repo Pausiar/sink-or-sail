@@ -18,15 +18,20 @@ const HALF_LEN = SHIP_SHAPE.lengthM / 2;
 /** Umbral de la palanca de vela: por encima de él, W/S cuenta como pulsación de vela. */
 const SAIL_KEY_THRESHOLD = 0.5;
 
-/** Interactuable de cubierta. Posición en planta (m, coordenadas locales del barco). */
+/** Tipo de interactuable: un puesto, la escala o escotilla, o la caja de tablas de la bodega (M6.3). */
+export type InteractableType = StationType | 'plankChest';
+
+/** Interactuable del barco. Posición en planta (m, coordenadas locales del barco). */
 export interface Interactable {
   readonly id: string;
-  readonly type: StationType;
+  readonly type: InteractableType;
   readonly pos: { readonly x: number; readonly z: number };
   /** Radio de la zona del objeto para el rayo (m). */
   readonly radiusM: number;
   /** Punto donde se planta el jugador al ocupar el puesto. Solo los puestos lo tienen. */
   readonly stand?: { readonly x: number; readonly z: number };
+  /** Altura del centro (m). Por defecto, el punto de mira sobre la cubierta. La caja está en la bodega. */
+  readonly centerY?: number;
 }
 
 /**
@@ -46,9 +51,10 @@ const CAPSTAN = SHIP_SHAPE.capstan.base;
 const HELM = SHIP_SHAPE.rudder;
 
 /**
- * Interactuables de cubierta, derivados de la forma del barco (sin números sueltos):
+ * Interactuables del barco, derivados de la forma del barco (sin números sueltos):
  * timón a popa con el jugador plantado a proa del poste; cabrestante a proa con el jugador a popa de él;
- * escala de abordaje en el hueco de la barandilla de popa; escotilla sobre la escalera de la bodega.
+ * escala de abordaje en el hueco de la barandilla de popa; escotilla sobre la escalera de la bodega;
+ * caja de tablas en la bodega (M6.3).
  */
 export const DECK_INTERACTABLES: readonly Interactable[] = [
   {
@@ -72,13 +78,20 @@ export const DECK_INTERACTABLES: readonly Interactable[] = [
     pos: { x: 0, z: (DECK_LAYOUT.hatchZFromM + DECK_LAYOUT.hatchZToM) / 2 },
     radiusM: I.hatchRadiusM,
   },
+  {
+    id: 'plankChest',
+    type: 'plankChest',
+    pos: { x: SHIP_SHAPE.plankBox.center.x, z: SHIP_SHAPE.plankBox.center.z },
+    radiusM: I.plankChestRadiusM,
+    centerY: SHIP_SHAPE.plankBox.center.y,
+  },
 ];
 
 /** Tipos que ocupan un puesto en M4.4. */
-const OCCUPIABLE: ReadonlySet<StationType> = new Set<StationType>(['helm', 'capstan']);
+const OCCUPIABLE: ReadonlySet<InteractableType> = new Set<InteractableType>(['helm', 'capstan']);
 
 /** Intersección de un rayo unitario (origen o, dirección d) con una esfera (centro c, radio r). Null si no corta. */
-function raySphereT(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
+export function raySphereT(o: Vec3, d: Vec3, c: Vec3, r: number): number | null {
   const ox = o.x - c.x;
   const oy = o.y - c.y;
   const oz = o.z - c.z;
@@ -102,7 +115,7 @@ export function pickInteractable(feet: Vec3, yaw: number, pitch: number): Intera
   let best: Interactable | null = null;
   let bestT = Infinity;
   for (const it of DECK_INTERACTABLES) {
-    const center: Vec3 = { x: it.pos.x, y: SHIP_SHAPE.deckY + I.focusHeightM, z: it.pos.z };
+    const center: Vec3 = { x: it.pos.x, y: it.centerY ?? SHIP_SHAPE.deckY + I.focusHeightM, z: it.pos.z };
     const t = raySphereT(eye, dir, center, it.radiusM);
     if (t !== null && t <= I.rangeM && t < bestT) {
       best = it;
@@ -190,9 +203,10 @@ export function stepStations(
     const it = pickInteractable(p.localPos, p.yaw, p.pitch);
     if (!it || !OCCUPIABLE.has(it.type) || !it.stand) continue;
     if (occupiedBy(players, it.id, p.id)) continue;
-    p.station = { id: it.id, type: it.type };
+    const type = it.type as StationType;
+    p.station = { id: it.id, type };
     p.localPos = { x: it.stand.x, y: SHIP_SHAPE.deckY, z: it.stand.z };
-    if (it.type === 'capstan') orders.push({ steerDelta: 0, sailDelta: 0, anchorToggle: true });
+    if (type === 'capstan') orders.push({ steerDelta: 0, sailDelta: 0, anchorToggle: true });
   }
   return orders;
 }

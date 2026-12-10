@@ -1,8 +1,51 @@
 import type { PlayerId } from '../../shared/types';
 import { TUNING } from '../../shared/tuning';
+import type { ItemDefId } from '../items/itemDefs';
 
-/** Fase de la partida. Se ampliará en hitos posteriores. */
-export type GamePhase = 'lobby' | 'playing' | 'ended';
+/** Fase de la partida (PLAN.md §1.4): 'playing' hasta la victoria o la derrota (M6.5). */
+export type GamePhase = 'playing' | 'won' | 'lost';
+
+/** Objeto concreto: definición y, para el cubo, el agua que lleva (L). */
+export interface ItemInstance {
+  readonly defId: ItemDefId;
+  readonly liters: number;
+}
+
+/** Inventario de un jugador (PLAN.md §2.5, M6.3). La mano es el objeto de la ranura activa. */
+export interface InventoryState {
+  /** Ranura activa (0..slotCount-1). */
+  selected: number;
+  /** Objetos de las ranuras; null = vacía. */
+  slots: (ItemInstance | null)[];
+  /** Contadores aparte: tablas y brea (§2.5). */
+  planks: number;
+  tar: number;
+}
+
+/**
+ * Trabajo que un jugador hace mientras mantiene E (PLAN.md §2.4, M6.4): parchear un agujero, o llenar o vaciar el
+ * cubo. Se reinicia al soltar E. `slotId` es el agujero (−1 con el cubo); `method` es tablas o brea ('none' en el cubo).
+ */
+export interface WorkState {
+  readonly kind: 'patch' | 'fill' | 'empty';
+  readonly slotId: number;
+  readonly method: 'planks' | 'tar' | 'none';
+  /** Ticks seguidos con E y ticks necesarios para terminar. */
+  readonly ticks: number;
+  readonly needTicks: number;
+}
+
+/** Objeto en el mundo (cubierta o bodega), con posición local al barco. Sin colisión con el casco (M6.3). */
+export interface WorldItemState {
+  readonly id: number;
+  readonly item: ItemInstance;
+  pos: { x: number; y: number; z: number };
+  vel: { x: number; y: number; z: number };
+  /** true cuando está en reposo sobre `floorY`. */
+  resting: boolean;
+  /** Altura del suelo sobre el que cae el objeto (cubierta o suelo de la bodega, m local). */
+  readonly floorY: number;
+}
 
 /** Mundo en que está el jugador: la cubierta del barco o el mar (M4.5 añade la transferencia). */
 export type PlayerFrame = 'deck' | 'world';
@@ -43,6 +86,14 @@ export interface PlayerState {
   worldVel: { x: number; y: number; z: number };
   /** Subida por la escala de abordaje: índice del siguiente punto de la ruta, o null si no sube (M4.5). */
   climb: number | null;
+  /** Inventario: ranuras y contadores (M6.3). */
+  inventory: InventoryState;
+  /** Valor de `interact`, `drop` y `throw` en el tick anterior: cada tecla se usa por flanco (M6.3). */
+  useHeld: boolean;
+  dropHeld: boolean;
+  throwHeld: boolean;
+  /** Trabajo en curso con E (parche o cubo), o null (M6.4). */
+  work: WorkState | null;
 }
 
 /** Pose y velocidades del barco en coordenadas del mundo (m, m/s, rad/s). */
@@ -110,6 +161,8 @@ export interface GameState {
   ship: ShipPose | null;
   /** Estructura, agujeros y agua del barco (M6.1, M6.2). */
   hull: HullState;
+  /** Objetos sueltos en el mundo (cubierta y bodega, M6.3). */
+  items: WorldItemState[];
 }
 
 /** Estado inicial determinista para una semilla. */
@@ -118,10 +171,11 @@ export function createInitialState(seed: number): GameState {
     tick: 0,
     timeS: 0,
     seed,
-    phase: 'lobby',
+    phase: 'playing',
     players: [],
     ship: null,
     hull: createHullState(),
+    items: [],
   };
 }
 

@@ -66,6 +66,12 @@ export interface GameHooks {
   waterHeightCPU(x: number, z: number): number;
   /** Altura del agua en GPU en cada punto (ver sampleWaterHeightsGPU). */
   sampleWaterGPU(points: WaterPoint[]): number[];
+  /** Abre agujeros en ranuras (M6.6, solo pruebas): escribe en el estado vivo de la sim, sin choque ni enfriamiento. */
+  openHoles(holes: readonly { slotId: number; size: 'small' | 'medium' | 'large' }[]): void;
+  /** Fija los litros de la bodega y la masa de agua en la sim (M6.6, solo pruebas). */
+  setFloodL(liters: number): void;
+  /** Marca las ranuras con parche (M6.6, solo pruebas): la sim aún no tiene ese campo (M6.4). */
+  setPatched(slotIds: readonly number[]): void;
 }
 
 declare global {

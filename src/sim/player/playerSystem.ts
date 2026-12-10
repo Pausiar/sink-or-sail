@@ -21,6 +21,7 @@ import { emptyInputFrame, type PlayerInputFrame } from '../players/inputFrame';
 import { SHIP_SHAPE } from '../ship/shipShape';
 import { deckToSea, isOffDeck, ladderRoute, seaToDeck, shipToWorld, worldDirToShip, worldToShip } from './boarding';
 import { ladderInReachFromSea } from './interaction';
+import { createInventory } from './inventory';
 import { isSwimming, swimVelocity } from './swim';
 
 const P = TUNING.player;
@@ -111,6 +112,11 @@ export class PlayerSystem {
       worldPos: { x: 0, y: 0, z: 0 },
       worldVel: { x: 0, y: 0, z: 0 },
       climb: null,
+      inventory: createInventory(),
+      useHeld: false,
+      dropHeld: false,
+      throwHeld: false,
+      work: null,
     };
   }
 
@@ -218,6 +224,10 @@ export class PlayerSystem {
     p.station = null;
     p.climb = null;
     p.interactHeld = false;
+    p.useHeld = false;
+    p.dropHeld = false;
+    p.throwHeld = false;
+    p.work = null;
     p.helmSailDir = 0;
     p.vel = { x: 0, y: 0, z: 0 };
     p.worldVel = { x: 0, y: 0, z: 0 };

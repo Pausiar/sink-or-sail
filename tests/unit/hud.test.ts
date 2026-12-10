@@ -4,6 +4,7 @@ import { interactPrompt } from '../../src/client/ui/hud';
 import { anglesToward } from '../../src/client/render/camera';
 import { pickInteractable, DECK_INTERACTABLES } from '../../src/sim/player/interaction';
 import { SHIP_SHAPE } from '../../src/sim/ship/shipShape';
+import { createInventory } from '../../src/sim/player/inventory';
 import { TUNING } from '../../src/shared/tuning';
 
 // Texto de interacción (PLAN.md M4.6): depende de la detección de la sim, no la repite.
@@ -27,6 +28,11 @@ function player(over: Partial<PlayerState> = {}): PlayerState {
     worldPos: { x: 0, y: 0, z: 0 },
     worldVel: { x: 0, y: 0, z: 0 },
     climb: null,
+    inventory: createInventory(),
+    useHeld: false,
+    dropHeld: false,
+    throwHeld: false,
+    work: null,
     ...over,
   };
 }

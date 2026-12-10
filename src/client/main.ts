@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { Simulation } from '../sim/simulation';
+import { Simulation, type SimEvent } from '../sim/simulation';
 import { DT } from '../sim/core/clock';
+import { floodMassKg } from '../sim/ship/flooding';
 import { type LookName, LOOK_PRESETS, presetSunDirection } from '../shared/lookPresets';
 import { TUNING } from '../shared/tuning';
 import type { PlayerId } from '../shared/types';
@@ -20,6 +21,10 @@ import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
 import { OCEAN_SHORE_MAX } from './render/oceanShader';
 import { ShipView } from './render/views/shipView';
+import { HoleView } from './render/views/holeView';
+import { FloodView } from './render/views/floodView';
+import { WaterJets } from './render/fx/waterJets';
+import { Splash } from './render/fx/splash';
 import { IslandsView } from './render/views/islandView';
 import { RocksView } from './render/views/rockView';
 import { PortView } from './render/views/portView';
@@ -126,7 +131,10 @@ const seedFromUrl = (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') &
 const seed = seedFromUrl ?? 1 + Math.floor(Math.random() * (2 ** 31 - 2));
 const sim = await Simulation.create(seed);
 sim.setWeather(WAVE_SCALE.clear, TUNING.waves.startWindDirRad);
-sim.spawnShip({ keelYM: -TUNING.ship.draftM });
+// Escora inicial en grados (solo DEV o VITE_TEST, para capturas de agua de bodega con el barco inclinado).
+const rollParam = Number(new URLSearchParams(window.location.search).get('roll'));
+const rollRad = seedFromUrl !== null && rollParam !== 0 && Number.isFinite(rollParam) ? (rollParam * Math.PI) / 180 : 0;
+sim.spawnShip({ keelYM: -TUNING.ship.draftM, rollRad });
 sim.addPlayer({
   id: LOCAL_PLAYER_ID,
   entityId: sim.entityIds.create(),
@@ -136,6 +144,16 @@ sim.addPlayer({
 });
 const shipView = new ShipView();
 scene.add(shipView.group);
+// Agujeros (M6.1), agua de bodega (M6.2) y chorros (M6.6). Agujeros y agua van en el grupo del barco (coordenadas
+// locales); chorros y salpicaduras van en la escena (mundo).
+const holeView = new HoleView();
+const floodView = new FloodView();
+shipView.group.add(holeView.group, floodView.mesh);
+const jets = new WaterJets();
+const splash = new Splash();
+scene.add(jets.group, splash.group);
+/** Eventos de la sim desde la última lectura del hook `events()` (acotado: no crece si nadie lo lee). */
+const eventLog: SimEvent[] = [];
 // Mundo visual (M5.4): islas, rocas y puerto con el mismo WorldSpec que usa la sim para sus colisores.
 const world = sim.getWorldSpec();
 const islands = new IslandsView(world);
@@ -177,6 +195,11 @@ function stepOnce(): void {
   sim.step(new Map([[LOCAL_PLAYER_ID, local.sample(sim.getState().tick + 1)]]));
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose, sim.getState().controls);
+  // Eventos del tick: salpicaduras (M6.6) y registro para el hook events(). drainEvents vacía la cola de la sim.
+  const events = sim.drainEvents();
+  splash.consume(events, pose, sim.getState().timeS);
+  eventLog.push(...events);
+  if (eventLog.length > 500) eventLog.splice(0, eventLog.length - 500);
   viewPrev = viewCurr;
   viewCurr = readPlayerView(viewCurr);
 }
@@ -215,6 +238,18 @@ function oceanParams(): OceanParams {
 function render(alpha: number): void {
   const t0 = performance.now();
   shipView.update(alpha, renderClockS);
+  // Agujeros, agua de bodega, chorros y salpicaduras (M6.6): con la pose interpolada del barco de este frame.
+  const hullSt = sim.getState();
+  holeView.update(hullSt.hull.holes);
+  floodView.update(hullSt.hull.floodL, shipView.group.quaternion, renderClockS);
+  const seaP = oceanParams();
+  jets.update({
+    group: shipView.group,
+    holes: hullSt.hull.holes,
+    nowS: renderClockS,
+    waterY: (x, z) => waterHeightAt(x, z, hullSt.timeS, seaP.waveScale, seaP.windDir),
+  });
+  splash.update(renderClockS);
   // Primera persona: la pose del barco ya está en shipView.group (mismo alpha que la vista del jugador).
   const view = lerpPlayerView(viewPrev, viewCurr, alpha);
   if (view.frame === 'world') worldPersonPose(view, firstPerson);
@@ -326,7 +361,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
       return sim.hash();
     },
     events() {
-      return sim.drainEvents();
+      // Los eventos ya se drenaron en stepOnce: el hook devuelve los acumulados desde la última lectura.
+      return eventLog.splice(0);
     },
     setWind(dirRad: number, speed: number) {
       sim.setWind(dirRad, speed);
@@ -369,6 +405,22 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     sampleWaterGPU(points) {
       return sampleWaterHeightsGPU(probe, points);
+    },
+    openHoles(holes) {
+      // Escribe en el estado vivo de la sim (como los tests de inundación): sin choque, sin enfriamiento.
+      const list = sim.getState().hull.holes;
+      for (const h of holes) {
+        if (!list.some((q) => q.slotId === h.slotId)) list.push({ slotId: h.slotId, size: h.size });
+      }
+    },
+    setFloodL(liters) {
+      const hull = sim.getState().hull;
+      hull.floodL = liters;
+      // La masa del agua pesa en la física (M6.2): se fija a la vez que los litros.
+      sim.addMassKg(floodMassKg(liters));
+    },
+    setPatched(slotIds) {
+      holeView.setPatched(slotIds);
     },
   });
 }

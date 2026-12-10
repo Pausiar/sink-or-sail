@@ -184,6 +184,15 @@ export const TUNING = {
     deckSlideHeelDeg: 12,
     /** Punto de aparición del jugador en cubierta, local al barco (x, z en m; y = cubierta). */
     spawnLocal: { x: 1.0, z: -4.0 },
+    /** Nado (PLAN.md §2.5 y §1.7, M4.5): velocidad (m/s), cabeza sobre el agua (m), profundidad de los pies que activa el nado (m) y ganancia de la flotabilidad (1/s). */
+    swimSpeedMs: 2.4,
+    swimHeadAboveWaterM: 0.25,
+    swimEntryDepthM: 0.3,
+    swimBuoyancyGainPerS: 8,
+    /** Escala de abordaje en popa (M4.5): velocidad de subida (m/s), separación de la escala al casco (m) y de la cubierta al pie de la escala (m). */
+    ladderClimbSpeedMs: 1.0,
+    ladderOutsetM: 0.5,
+    ladderStandInM: 1.0,
   },
   /** Interacción y puestos (PLAN.md §2.5 y M4.4). Distancias en m. */
   interaction: {

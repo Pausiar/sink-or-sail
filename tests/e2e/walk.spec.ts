@@ -5,6 +5,9 @@ import { pause, state, step, waitReady } from './helpers/game';
 // Primera persona (M4.3) con eventos reales de teclado y ratón. El avance de la sim es con __game.step
 // (no depende de fps), salvo la medida de jitter, que se hace en vivo, frame a frame.
 
+/** Pico de la segunda diferencia de la cámara (m). Con el defecto «pose del barco sin interpolar» da ~2,6e-4 m (ver NOTES.md). */
+const JITTER_MAX_M = 1e-4;
+
 type Quat = { x: number; y: number; z: number; w: number };
 type Vec = { x: number; y: number; z: number };
 
@@ -143,7 +146,10 @@ test.describe('primera persona (M4.3)', () => {
   });
 
   test('jitter de cámara con el barco navegando (viento 8 m/s) y el jugador quieto en cubierta', async ({ page }) => {
-    await page.evaluate(() => window.__game?.setWind(0, 8));
+    await page.evaluate(() => {
+      window.__game?.debugDirectControl(true);
+      window.__game?.setWind(0, 8);
+    });
     for (let i = 0; i < 4; i++) await page.keyboard.press('KeyR');
     // Vela al 100 % y 3600 ticks (60 s de sim) para llegar a régimen antes de medir.
     await step(page, 3600);
@@ -200,6 +206,6 @@ test.describe('primera persona (M4.3)', () => {
     );
     expect(speed, `el barco navega (${speed.toFixed(2)} m/s)`).toBeGreaterThan(2);
     expect(playerMovedM, `el jugador queda quieto (${playerMovedM.toFixed(4)} m)`).toBeLessThan(0.05);
-    expect(maxD2, `pico de segunda diferencia ${maxD2} m (objetivo ≤ 0,01 m)`).toBeLessThanOrEqual(0.01);
+    expect(maxD2, `pico de segunda diferencia ${maxD2} m (objetivo ≤ 1e-4 m)`).toBeLessThanOrEqual(JITTER_MAX_M);
   });
 });

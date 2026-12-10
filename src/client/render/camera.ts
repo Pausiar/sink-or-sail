@@ -133,10 +133,13 @@ export function isDebugFlyAllowed(env: { DEV?: boolean; VITE_TEST?: string }): b
 
 /** Vista del jugador a pie en un instante: pies en local al barco (m), giro (rad) y recorrido horizontal acumulado (m). */
 export interface PlayerView {
+  /** Pies: locales al barco con frame 'deck' (o ausente), del mundo con frame 'world' (M4.5). */
   feet: Vec3;
   yaw: number;
   pitch: number;
   walkedM: number;
+  /** Mundo de la vista. Ausente equivale a 'deck'. */
+  frame?: 'deck' | 'world';
 }
 
 /**
@@ -145,7 +148,10 @@ export interface PlayerView {
  */
 export function lerpPlayerView(prev: PlayerView, curr: PlayerView, alpha: number): PlayerView {
   const a = clamp(alpha, 0, 1);
+  // Entre dos marcos distintos (salto por la borda, subida a cubierta) no se mezclan coordenadas: se usa el tick actual.
+  if ((prev.frame ?? 'deck') !== (curr.frame ?? 'deck')) return { ...curr };
   return {
+    frame: curr.frame,
     feet: {
       x: lerp(prev.feet.x, curr.feet.x, a),
       y: lerp(prev.feet.y, curr.feet.y, a),
@@ -161,6 +167,15 @@ export function lerpPlayerView(prev: PlayerView, curr: PlayerView, alpha: number
 /** Desplazamiento vertical de la cabeza (m) según el recorrido: un ciclo por zancada (TUNING.camera). */
 export function headBobOffsetM(walkedM: number): number {
   return TUNING.camera.headBobM * Math.sin((TAU * walkedM) / TUNING.camera.headBobStrideM);
+}
+
+/**
+ * Pose de cámara del jugador en el mar (M4.5): pies en coordenadas del mundo, sin barco y sin balanceo. Los ojos
+ * están a la altura de ojos sobre los pies; la mirada usa yaw y pitch del mundo.
+ */
+export function worldPersonPose(view: PlayerView, out: ViewPose): void {
+  out.position.set(view.feet.x, view.feet.y + TUNING.player.eyeHeightM, view.feet.z);
+  out.quaternion.setFromEuler(new Euler(view.pitch, view.yaw + Math.PI, 0, 'YXZ'));
 }
 
 /** Pose de cámara escrita en `position` y `quaternion` (objetos que el llamador reutiliza). */

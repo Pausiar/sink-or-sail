@@ -14,7 +14,7 @@ import { emptyInputFrame, type PlayerInputFrame } from './players/inputFrame';
 import type { PlayerSlot } from './players/playerSlot';
 import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
-import { PlayerSystem, localGravity } from './player/playerSystem';
+import { PlayerSystem, localGravity, type SeaContext } from './player/playerSystem';
 import { stepStations } from './player/interaction';
 
 /** Estado de la simulación: el estado de juego más los campos de sistemas de prueba y la meteorología. */
@@ -45,6 +45,11 @@ export class Simulation {
   private readonly shipSystem: ShipSystem;
   private ship: ShipBody | null = null;
   private readonly slots = new Map<PlayerId, PlayerSlot>();
+  /**
+   * Modo de depuración: si está activo, la vela, el timón y el ancla también reciben órdenes directas de cualquier
+   * jugador (teclas R/F/X y flechas, tests). Desactivado por defecto: solo manda quien ocupa el puesto (PLAN.md M4.4).
+   */
+  private debugDirectControl = false;
   readonly entityIds = new EntityIds();
 
   private constructor(seed: number) {
@@ -58,7 +63,7 @@ export class Simulation {
     };
     this.physics = new PhysicsWorld();
     this.deck = DeckWorld.create();
-    this.playerSystem = new PlayerSystem(this.deck);
+    this.playerSystem = new PlayerSystem(this.deck, this.physics);
   }
 
   /** Fija la meteorología de las olas (multiplicador de amplitud y dirección del viento, rad). */
@@ -66,6 +71,11 @@ export class Simulation {
     if (!(waveScale >= 0) || !Number.isFinite(windDir)) throw new Error('setWeather: valores no válidos');
     this.state.waveScale = waveScale;
     this.state.windDir = windDir;
+  }
+
+  /** Activa o desactiva el modo de depuración de órdenes directas al barco (ver `debugDirectControl`). */
+  setDebugDirectControl(on: boolean): void {
+    this.debugDirectControl = on;
   }
 
   /** Fija el viento del barco (solo pruebas): dirRad hacia donde sopla (rad, sobre (x, z)), speed en m/s. */
@@ -116,10 +126,12 @@ export class Simulation {
     this.shipSystem.advanceWind(DT);
     // Puestos (M4.4): el timón y el cabrestante dan órdenes al barco según quién los ocupa.
     const orders = stepStations(this.state.players, inputs);
+    const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
     if (this.ship) {
-      const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
       this.ship.applyHydrodynamics((x, z) => waterHeightWorld(env, x, z));
-      const frames = [...inputs.values(), ...orders.map((o) => ({ ...emptyInputFrame(), ...o }))];
+      // Sin modo de depuración, las entradas directas no llegan al barco: solo mandan los puestos.
+      const direct = this.debugDirectControl ? [...inputs.values()] : [];
+      const frames = [...direct, ...orders.map((o) => ({ ...emptyInputFrame(), ...o }))];
       const forces = this.shipSystem.step(DT, frames, this.ship.pose());
       this.ship.applyControlForces(forces);
     }
@@ -127,9 +139,19 @@ export class Simulation {
     if (this.ship) this.state.ship = this.ship.pose();
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
     // Jugadores a pie: la gravedad local sale de la orientación del barco ya integrada en este tick.
+    // El mar (M4.5) se consulta con el mismo estado de agua que usa el barco.
     const gravity = localGravity(this.state.ship?.quat ?? null);
+    const sea: SeaContext = {
+      ship: this.state.ship,
+      waterY: (x, z) => waterHeightWorld(env, x, z),
+      pointVelocity: (w) => {
+        if (!this.ship) throw new Error('step: no hay barco para la velocidad en un punto');
+        const v = this.ship.body.velocityAtPoint(w);
+        return { x: v.x, y: v.y, z: v.z };
+      },
+    };
     for (const p of this.state.players) {
-      this.playerSystem.step(p, inputs.get(p.id) ?? emptyInputFrame(), gravity);
+      this.playerSystem.step(p, inputs.get(p.id) ?? emptyInputFrame(), gravity, sea);
     }
   }
 

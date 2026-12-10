@@ -12,6 +12,7 @@ import {
   lerpPlayerView,
   type PlayerView,
   type ViewPose,
+  worldPersonPose,
 } from './render/camera';
 import { applyLookPreset, createRenderer } from './render/renderer';
 import { createSceneLights } from './render/lighting';
@@ -128,10 +129,12 @@ scene.add(shipView.group);
 function readPlayerView(from: PlayerView | null): PlayerView {
   const p = sim.getState().players.find((q) => q.id === LOCAL_PLAYER_ID);
   if (!p) throw new Error('readPlayerView: no hay jugador local');
-  const feet = { x: p.localPos.x, y: p.localPos.y, z: p.localPos.z };
-  // Recorrido horizontal acumulado: alimenta el balanceo de cabeza al caminar.
-  const stepM = from ? Math.hypot(feet.x - from.feet.x, feet.z - from.feet.z) : 0;
-  return { feet, yaw: p.yaw, pitch: p.pitch, walkedM: (from?.walkedM ?? 0) + stepM };
+  // En el mar (M4.5) los pies van en coordenadas del mundo; en cubierta, locales al barco.
+  const feet = p.frame === 'world' ? { ...p.worldPos } : { x: p.localPos.x, y: p.localPos.y, z: p.localPos.z };
+  // Recorrido horizontal acumulado: alimenta el balanceo de cabeza al caminar (solo dentro del mismo marco).
+  const sameFrame = from !== null && (from.frame ?? 'deck') === p.frame;
+  const stepM = sameFrame ? Math.hypot(feet.x - from.feet.x, feet.z - from.feet.z) : 0;
+  return { feet, yaw: p.yaw, pitch: p.pitch, walkedM: (from?.walkedM ?? 0) + stepM, frame: p.frame };
 }
 let viewCurr: PlayerView = readPlayerView(null);
 let viewPrev: PlayerView = viewCurr;
@@ -189,7 +192,9 @@ function render(alpha: number): void {
   const t0 = performance.now();
   shipView.update(alpha, renderClockS);
   // Primera persona: la pose del barco ya está en shipView.group (mismo alpha que la vista del jugador).
-  firstPersonPose(shipView.group, lerpPlayerView(viewPrev, viewCurr, alpha), firstPerson);
+  const view = lerpPlayerView(viewPrev, viewCurr, alpha);
+  if (view.frame === 'world') worldPersonPose(view, firstPerson);
+  else firstPersonPose(shipView.group, view, firstPerson);
   rig.applyFirstPerson(firstPerson.position, firstPerson.quaternion);
   // La cúpula de cielo sigue a la cámara para que nunca quede atrás del radio de la cúpula.
   sky.mesh.position.copy(camera.position);
@@ -252,6 +257,9 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     setWind(dirRad: number, speed: number) {
       sim.setWind(dirRad, speed);
+    },
+    debugDirectControl(on: boolean) {
+      sim.setDebugDirectControl(on);
     },
     perf() {
       return { ...perf };

@@ -9,6 +9,8 @@ test.describe('velero (M3.5)', () => {
     await page.goto('/');
     await waitReady(page);
     await pause(page);
+    // Sin puesto, R/F/X solo mandan el barco en modo de depuración (PLAN.md M4.4).
+    await page.evaluate(() => window.__game?.debugDirectControl(true));
   });
 
   test('viento 8 m/s, vela al 100 % (R×4), 3600 ticks: el barco se desplaza más de 150 m', async ({ page }) => {

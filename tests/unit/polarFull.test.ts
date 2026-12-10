@@ -52,6 +52,8 @@ function headingCommand(
 /** Viento fijo de `windMs` que sopla hacia +X (dirRad = 0); la proa va a `twaDeg` del viento. */
 async function runPolar(twaDeg: number, windMs: number): Promise<PolarRun> {
   const sim = await Simulation.create(SEED);
+  // Sin puesto, las órdenes directas solo llegan al barco en modo de depuración (PLAN.md M4.4).
+  sim.setDebugDirectControl(true);
   sim.spawnShip({ keelYM: -TUNING.ship.draftM });
   sim.setWeather(0, 0);
   sim.setWind(0, windMs);
@@ -115,6 +117,7 @@ describe('polar con la sim completa (M3.5)', () => {
 
   it('diámetro de giro a ~4,5 m/s con rueda a tope (≈ 70,8 m, ±25 %)', async () => {
     const sim = await Simulation.create(SEED);
+    sim.setDebugDirectControl(true);
     sim.spawnShip({ keelYM: -TUNING.ship.draftM });
     sim.setWeather(0, 0);
     sim.setWind(0, WIND_MS);

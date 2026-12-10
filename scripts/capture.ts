@@ -172,6 +172,8 @@ async function captureSailScenes(browser: Browser, baseUrl: string, outDir: stri
         g.pause();
         g.setWind(dir, speed);
         g.camera(camera);
+        // Las escenas de vela izan con R sin puesto: necesitan el modo de depuración (PLAN.md M4.4).
+        g.debugDirectControl(true);
       },
       [scene.windDirRad, SAIL_WIND_MS, scene.camera] as const,
     );

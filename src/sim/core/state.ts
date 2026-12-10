@@ -18,7 +18,7 @@ export interface StationRef {
 /** Estado de un jugador en la sim (PLAN.md §1.7 y M4.2). Solo datos planos, serializables. */
 export interface PlayerState {
   readonly id: PlayerId;
-  /** Mundo donde está el jugador. En M4.2 siempre 'deck'. */
+  /** Mundo donde está el jugador: 'deck' (cubierta, coordenadas locales) o 'world' (el mar, M4.5). */
   frame: PlayerFrame;
   /** Puesto ocupado o null. Mientras hay puesto el jugador queda fijo y su movimiento va al barco (M4.4). */
   station: StationRef | null;
@@ -26,16 +26,22 @@ export interface PlayerState {
   interactHeld: boolean;
   /** Dirección de vela pedida en el tick anterior desde el timón: -1, 0 o 1 (para detectar pulsaciones, M4.4). */
   helmSailDir: number;
-  /** Posición de los pies en coordenadas locales del barco (m). */
+  /** Posición de los pies en coordenadas locales del barco (m). Solo válida con frame 'deck'. */
   localPos: { x: number; y: number; z: number };
-  /** Giro de cámara en yaw (rad). 0 = proa (+z local). */
+  /** Giro de cámara en yaw (rad). 0 = proa (+z del marco del jugador: local con 'deck', del mundo con 'world'). */
   yaw: number;
   /** Inclinación de cámara (rad). */
   pitch: number;
-  /** Velocidad debida a la gravedad local y al deslizamiento en cubierta (m/s, local). */
+  /** Velocidad debida a la gravedad local y al deslizamiento en cubierta (m/s, local). Solo con frame 'deck'. */
   vel: { x: number; y: number; z: number };
   /** true si el jugador tocó suelo en el último tick. */
   grounded: boolean;
+  /** Posición de los pies en coordenadas del mundo (m). Solo válida con frame 'world' (M4.5). */
+  worldPos: { x: number; y: number; z: number };
+  /** Velocidad en coordenadas del mundo (m/s). Solo válida con frame 'world' (M4.5). */
+  worldVel: { x: number; y: number; z: number };
+  /** Subida por la escala de abordaje: índice del siguiente punto de la ruta, o null si no sube (M4.5). */
+  climb: number | null;
 }
 
 /** Pose y velocidades del barco en coordenadas del mundo (m, m/s, rad/s). */

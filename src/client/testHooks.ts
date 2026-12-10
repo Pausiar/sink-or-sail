@@ -45,6 +45,8 @@ export interface GameHooks {
   events(): unknown[];
   /** Fija el viento del barco (solo pruebas): dirRad hacia donde sopla (rad, sobre (x, z)), speed en m/s. */
   setWind(dirRad: number, speed: number): void;
+  /** Modo de depuración: las teclas R/F/X y flechas mandan la vela, el timón y el ancla sin puesto (solo pruebas). */
+  debugDirectControl(on: boolean): void;
   perf(): PerfSample;
   /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
   camera(preset: CameraPresetName): void;

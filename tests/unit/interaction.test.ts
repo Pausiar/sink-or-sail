@@ -5,6 +5,7 @@ import type { PlayerSlot } from '../../src/sim/players/playerSlot';
 import { DECK_INTERACTABLES, pickInteractable } from '../../src/sim/player/interaction';
 import { SHIP_SHAPE } from '../../src/sim/ship/shipShape';
 import { TUNING } from '../../src/shared/tuning';
+import { wrapAngle } from '../../src/shared/math';
 import type { PlayerId } from '../../src/shared/types';
 
 const DEG = Math.PI / 180;
@@ -74,14 +75,15 @@ const AIM_AT_HELM = Math.atan2(HELM.pos.x - P.spawnLocal.x, HELM.pos.z - P.spawn
 const WALK_TO_HELM: Script = plan([1, 1, { lookYawDelta: AIM_AT_HELM }], [2, 25, { moveZ: 1 }], [26, 26, { interact: true }]);
 
 describe('M4.4 interacción y puestos', () => {
-  it('caminar al timón, E y D 2 s: la rueda supera 30° y el jugador queda fijo', async () => {
-    const a = actor(0, merge(WALK_TO_HELM, plan([27, 146, { moveX: 1 }])));
+  it('caminar al timón, E y D 2 s: la rueda supera 30° a estribor y el jugador queda fijo', async () => {
+    const a = actor(0, merge(WALK_TO_HELM, plan([27, 146, { moveX: -1 }])));
     const sim = await setup([a]);
     run(sim, [a], 1, 26);
     expect(playerOf(sim, 0).station?.id).toBe('helm');
     const standAt = { ...playerOf(sim, 0).localPos };
     run(sim, [a], 27, 146);
-    expect(sim.getState().controls.rudderAngleRad).toBeGreaterThan(30 * DEG);
+    // D (moveX -1) = rueda a estribor = ángulo negativo (ver el convenio en interaction.ts).
+    expect(sim.getState().controls.rudderAngleRad).toBeLessThan(-30 * DEG);
     expect(playerOf(sim, 0).localPos).toEqual(standAt);
   });
 
@@ -158,5 +160,78 @@ describe('M4.4 interacción y puestos', () => {
     expect(pickInteractable({ x: 0, y: SHIP_SHAPE.deckY, z: 0 }, 0, 0)).toBeNull();
     // La escotilla se ve desde 1,2 m por delante, mirando hacia ella.
     expect(pickInteractable({ x: 0, y: SHIP_SHAPE.deckY, z: HATCH.pos.z - 1.2 }, 0, 0)?.id).toBe('hatch');
+  });
+});
+
+/** Tramo de navegación para medir el giro: 20 s de régimen tras izar la vela, luego 3 s con la rueda. */
+const TURN_WARMUP_END = 1233;
+const TURN_MEASURE_END = 1413;
+const WIND_FROM_SIDE_RAD = (3 * Math.PI) / 4;
+
+/** Guion: camina al timón, E, cuatro pulsos de W (vela al 100 %), régimen y D o A durante 3 s. */
+function turnScript(moveX: number): Script {
+  const sailPulses = plan([27, 27, { moveZ: 1 }], [29, 29, { moveZ: 1 }], [31, 31, { moveZ: 1 }], [33, 33, { moveZ: 1 }]);
+  return merge(WALK_TO_HELM, sailPulses, plan([TURN_WARMUP_END + 1, TURN_MEASURE_END, { moveX }]));
+}
+
+/** Corre el guion con viento de 8 m/s desde el costado y devuelve el cambio de rumbo y de proa en los 3 s. */
+async function turnWith(moveX: number) {
+  const a = actor(0, turnScript(moveX));
+  const sim = await setup([a]);
+  sim.setWeather(0, 0);
+  sim.setWind(WIND_FROM_SIDE_RAD, 8);
+  run(sim, [a], 1, TURN_WARMUP_END);
+  const c0 = sim.getState().controls;
+  const fwd0 = { x: Math.cos(c0.headingRad), z: Math.sin(c0.headingRad) };
+  run(sim, [a], TURN_WARMUP_END + 1, TURN_MEASURE_END);
+  const c1 = sim.getState().controls;
+  const fwd1 = { x: Math.cos(c1.headingRad), z: Math.sin(c1.headingRad) };
+  return {
+    fwd0,
+    dHdgRad: wrapAngle(c1.headingRad - c0.headingRad),
+    dFwd: { x: fwd1.x - fwd0.x, z: fwd1.z - fwd0.z },
+    rudderRad: c1.rudderAngleRad,
+    speedMs: c1.speedMs,
+  };
+}
+
+describe('M4.4 sentido del timón (corrección A1)', () => {
+  it('D gira el barco a estribor y A a babor: con el mismo guion, D − A > 0 en rumbo y la proa va a la derecha visual', async () => {
+    const d = await turnWith(-1);
+    const a = await turnWith(1);
+    // Derecha visual de la proa: a 90° de la proa, hacia la derecha (con proa +z, la derecha es −x).
+    const right0 = { x: -d.fwd0.z, z: d.fwd0.x };
+    // Lo que añade el timón es la diferencia entre D y A con el mismo viento y el mismo estado.
+    const dHdgDiffDeg = ((d.dHdgRad - a.dHdgRad) / DEG);
+    const dFwdRight = (d.dFwd.x - a.dFwd.x) * right0.x + (d.dFwd.z - a.dFwd.z) * right0.z;
+    console.info(
+      `[timón] velocidad ${d.speedMs.toFixed(2)} m/s; D: Δrumbo ${(d.dHdgRad / DEG).toFixed(3)}°, rueda ${(d.rudderRad / DEG).toFixed(1)}°; ` +
+        `A: Δrumbo ${(a.dHdgRad / DEG).toFixed(3)}°, rueda ${(a.rudderRad / DEG).toFixed(1)}°; D−A ${dHdgDiffDeg.toFixed(3)}°`,
+    );
+    expect(d.speedMs, 'el barco avanza').toBeGreaterThan(2);
+    expect(d.rudderRad).toBeLessThan(-30 * DEG);
+    expect(a.rudderRad).toBeGreaterThan(30 * DEG);
+    expect(dHdgDiffDeg, `D − A = ${dHdgDiffDeg.toFixed(3)}° (D debe girar más a estribor)`).toBeGreaterThan(0);
+    expect(dFwdRight, 'la proa se mueve hacia la derecha visual con D frente a A').toBeGreaterThan(0);
+  });
+
+  it('sin puesto y sin modo de depuración, las órdenes directas no mueven vela ni rueda ni ancla', async () => {
+    const a = actor(0, plan([1, 120, { steerDelta: 1, sailDelta: 1, anchorToggle: true }]));
+    const sim = await setup([a]);
+    run(sim, [a], 1, 120);
+    const c = sim.getState().controls;
+    expect(c.hoist).toBe(0);
+    expect(c.rudderAngleRad).toBe(0);
+    expect(c.anchor.phase).toBe('up');
+  });
+
+  it('con el modo de depuración activo, esas mismas órdenes directas sí mueven la vela y la rueda', async () => {
+    const a = actor(0, plan([1, 120, { steerDelta: 1, sailDelta: 1 }]));
+    const sim = await setup([a]);
+    sim.setDebugDirectControl(true);
+    run(sim, [a], 1, 120);
+    const c = sim.getState().controls;
+    expect(c.hoist).toBeCloseTo(1, 9);
+    expect(c.rudderAngleRad).toBeGreaterThan(0);
   });
 });

@@ -29,6 +29,12 @@ export interface Interactable {
   readonly stand?: { readonly x: number; readonly z: number };
 }
 
+/**
+ * Convenio de signos del timón: steerDelta > 0 gira la rueda a babor (par de guiñada positivo, el rumbo disminuye);
+ * steerDelta < 0 la gira a estribor (la derecha vista desde el puesto, la que sigue D). Medido en
+ * tests/unit/interaction.test.ts (D − A > 0 en rumbo).
+ */
+
 /** Órdenes que un puesto añade al barco en este tick. */
 export interface StationOrders {
   readonly steerDelta: number;
@@ -106,6 +112,24 @@ export function pickInteractable(feet: Vec3, yaw: number, pitch: number): Intera
   return best;
 }
 
+/** Centro de la escala de abordaje para el rayo desde el mar: su punto medio sobre el casco (m, local). */
+const LADDER_SEA_CENTER: Vec3 = {
+  x: 0,
+  y: (SHIP_SHAPE.boardingLadder.bottomY + SHIP_SHAPE.boardingLadder.topY) / 2,
+  z: -HALF_LEN,
+};
+
+/**
+ * true si el rayo (origen y dirección en coordenadas locales del barco, dirección unitaria) alcanza la escala de
+ * abordaje a menos de rangeM. Lo usa el jugador en el mar, que mira desde el agua (M4.5).
+ */
+export function ladderInReachFromSea(origin: Vec3, dir: Vec3): boolean {
+  const ladder = byId('ladder');
+  if (!ladder) throw new Error('ladderInReachFromSea: no hay escala de abordaje');
+  const t = raySphereT(origin, dir, LADDER_SEA_CENTER, ladder.radiusM);
+  return t !== null && t <= I.rangeM;
+}
+
 /** Distancia horizontal (m) de los pies del jugador al centro del interactuable. */
 function horizontalDistance(feet: Vec3, it: Interactable): number {
   return Math.hypot(feet.x - it.pos.x, feet.z - it.pos.z);
@@ -140,6 +164,8 @@ export function stepStations(
 ): StationOrders[] {
   const orders: StationOrders[] = [];
   for (const p of players) {
+    // En el mar (M4.5) el jugador no ocupa puestos: su E lo gestiona playerSystem (escala de abordaje).
+    if (p.frame !== 'deck') continue;
     const f = inputs.get(p.id) ?? emptyInputFrame();
     const pressed = f.interact && !p.interactHeld;
     p.interactHeld = f.interact;

@@ -91,7 +91,8 @@ describe('teclado (M4.3)', () => {
     input.onKeyPress('KeyR');
     input.onKeyPress('KeyX');
     const f = input.sample(1);
-    expect(f.steerDelta).toBe(1);
+    // Flecha derecha = rueda a estribor = steerDelta negativo (igual que D en el timón).
+    expect(f.steerDelta).toBe(-1);
     expect(f.sailDelta).toBe(1);
     expect(f.anchorToggle).toBe(true);
   });

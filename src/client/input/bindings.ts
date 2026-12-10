@@ -1,4 +1,5 @@
-// Teclas de depuración del barco (PLAN.md M3.5): flechas izq/der = rueda, R/F = izar/arriar vela, X = ancla.
+// Teclas de depuración del barco (PLAN.md M3.5): flecha der = rueda a estribor (steerDelta < 0), izq = babor,
+// R/F = izar/arriar vela, X = ancla. La sim solo las usa en modo de depuración (Simulation.setDebugDirectControl).
 // Es una fuente de entrada (InputSource) para el jugador local. Las pulsaciones se acumulan entre ticks:
 // cada tick de sim consume como mucho un paso de vela y un alternar de ancla pendientes, así que ninguna
 // pulsación se pierde aunque lleguen entre dos ticks. La rueda sigue las flechas mantenidas; un toque
@@ -30,10 +31,10 @@ export class DebugBindings implements InputSource {
         this.anchorPending += 1;
         break;
       case 'ArrowLeft':
-        this.steerTap = -1;
+        this.steerTap = 1;
         break;
       case 'ArrowRight':
-        this.steerTap = 1;
+        this.steerTap = -1;
         break;
       default:
         break;
@@ -44,7 +45,7 @@ export class DebugBindings implements InputSource {
   sample(_tick: number): PlayerInputFrame {
     const frame = emptyInputFrame();
     const keys = this.held();
-    const heldSteer = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+    const heldSteer = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
     frame.steerDelta = heldSteer !== 0 ? heldSteer : this.steerTap;
     this.steerTap = 0;
     if (this.sailPending !== 0) {

@@ -38,6 +38,7 @@ const START_KNOTS: Knots = [
 /** Velocidad final (m/s) con viento `windMs` a `twaDeg`, vela 100 %, agua plana y rumbo llevado por un P-D de prueba. */
 async function finalSpeed(twaDeg: number, windMs: number): Promise<number> {
   const sim = await Simulation.create(1);
+  sim.setDebugDirectControl(true);
   sim.spawnShip({ keelYM: -TUNING.ship.draftM });
   sim.setWeather(0, 0);
   sim.setWind(0, windMs);

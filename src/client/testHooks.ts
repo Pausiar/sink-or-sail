@@ -13,6 +13,8 @@ export interface PerfSample {
   renderMs: number;
   /** Frames de rAF renderizados desde el arranque. */
   frames: number;
+  /** Llamadas de dibujo de la escena principal en el último frame (incluye sombras). */
+  drawCalls: number;
 }
 
 /** Punto del plano horizontal (m). */
@@ -50,6 +52,8 @@ export interface GameHooks {
   perf(): PerfSample;
   /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
   camera(preset: CameraPresetName): void;
+  /** Cámara de inspección en coordenadas de la sim (capturas de M5). noFog quita la niebla para vistas aéreas. */
+  lookFrom(pos: { x: number; y: number; z: number }, target: { x: number; y: number; z: number }, noFog?: boolean): void;
   /** Coloca al jugador local en una pose (solo capturas, M4.6). Pies en el marco indicado; la vista no interpola el salto. */
   placePlayer(pose: { frame: 'deck' | 'world'; feet: { x: number; y: number; z: number }; yaw: number; pitch: number }): void;
   /** Pose de la cámara y del casco del último frame dibujado (M4.3). */

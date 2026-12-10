@@ -4,7 +4,8 @@
  * captures/<hito>/<look>-<camera>.png (1280x720). Sale con código 1 si algo falla o si una
  * captura es de un solo color. El servidor se para siempre al terminar.
  * `--milestone M3` (M3.6, vela) usa escenas de viento e izado en vez de la malla look × cámara:
- * captures/M3/{beam-reach,head-to-wind,reefed,deck}.png.
+ * captures/M3/{beam-reach,head-to-wind,reefed,deck}.png. `--milestone M5` (M5.4) usa la semilla 1:
+ * captures/M5/{start,island-medium,port,aerial}.png.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { CHROMIUM_ARGS, chromiumExecutable } from '../tests/e2e/helpers/launch';
 import { SHIP_SHAPE } from '../src/sim/ship/shipShape';
+import { generateWorld, type IslandSpec } from '../src/sim/world/worldGen';
 import { TUNING } from '../src/shared/tuning';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,6 +55,14 @@ const SWIM_TICKS = 20;
 const HOLD_FLOOR_Y_M = SHIP_SHAPE.hold.floorY;
 /** Mirada hacia babor del barco (−x): el casco queda delante del jugador que nada en estribor. */
 const YAW_TOWARD_HULL = -Math.PI / 2;
+
+/** Escenas del mundo (M5.4): semilla fija para que las capturas sean reproducibles. */
+const WORLD_SEED = 1;
+/** Distancia (m) de la cámara al borde de la isla mediana y altura de la cámara sobre ella (m). */
+const ISLAND_SHOT_DIST_M = 150;
+const ISLAND_SHOT_HEIGHT_M = 40;
+/** Altura (m) de la cámara aérea: con el campo de 75° abarca el disco de 3000 m. */
+const AERIAL_HEIGHT_M = 4600;
 
 /** Lee `--milestone <id>` (p. ej. M1) de los argumentos. */
 function parseMilestone(argv: readonly string[]): string {
@@ -292,6 +302,83 @@ async function captureHandScenes(browser: Browser, baseUrl: string, outDir: stri
   await probe.close();
 }
 
+/**
+ * Escenas del mundo (M5.4): captures/M5/{start,island-medium,port,aerial}.png. Semilla fija por ?seed=.
+ * Coordenadas de la sim (la vista no se desplaza). Imprime las llamadas de dibujo y el tiempo de render (perf()).
+ */
+async function captureWorldScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const world = generateWorld(WORLD_SEED);
+  const probe = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+  watchPage(page, failures);
+  await page.goto(`${baseUrl}?seed=${WORLD_SEED}`);
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, {
+    timeout: READY_TIMEOUT_MS,
+    polling: 100,
+  });
+  const shot = async (name: string): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    const perf = await page.evaluate(() => window.__game?.perf());
+    console.log(`${name}: ${file}${single ? ' (UN SOLO COLOR)' : ''} drawCalls=${perf?.drawCalls ?? 'n/a'} renderMs=${perf?.renderMs.toFixed(2) ?? 'n/a'}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+  };
+  const look = async (pos: [number, number, number], target: [number, number, number], noFog: boolean): Promise<void> => {
+    await page.evaluate(
+      ([p, t, f, n]) => {
+        const g = window.__game;
+        if (!g) throw new Error('window.__game no existe');
+        g.pause();
+        g.lookFrom({ x: p[0], y: p[1], z: p[2] }, { x: t[0], y: t[1], z: t[2] }, f);
+        g.step(n);
+      },
+      [pos, target, noFog, STEP_TICKS] as const,
+    );
+  };
+
+  // Salida: el barco está en world.start con la proa al puerto. Cámara a popa, elevada, mirando al puerto.
+  const toPortX = world.port.x - world.start.x;
+  const toPortZ = world.port.z - world.start.z;
+  const toPortLen = Math.hypot(toPortX, toPortZ);
+  const dirX = toPortX / toPortLen;
+  const dirZ = toPortZ / toPortLen;
+  await look(
+    [world.start.x - dirX * 30, 12, world.start.z - dirZ * 30],
+    [world.start.x + dirX * 1000, 0, world.start.z + dirZ * 1000],
+    false,
+  );
+  await shot('start');
+
+  // Isla mediana más cercana a la salida: cámara a ISLAND_SHOT_DIST_M del borde, en la dirección de la salida.
+  const medium = world.islands
+    .filter((i: IslandSpec) => i.size === 'medium')
+    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
+  if (!medium) throw new Error('la semilla no tiene isla mediana');
+  const cx = medium.x;
+  const cz = medium.z;
+  const dsx = world.start.x - cx;
+  const dsz = world.start.z - cz;
+  const ux = dsx / Math.hypot(dsx, dsz);
+  const uz = dsz / Math.hypot(dsx, dsz);
+  const d = medium.r + ISLAND_SHOT_DIST_M;
+  await look([cx + ux * d, ISLAND_SHOT_HEIGHT_M, cz + uz * d], [cx, 4, cz], false);
+  await shot('island-medium');
+
+  // Puerto: desde el mar, al sur del muelle, con el muelle, las casetas y el faro (extremo de la escollera) a la vista.
+  const px = world.port.x;
+  const pz = world.port.z;
+  await look([px - 14, 12, pz - 70], [px + 22, 4, pz - 15], false);
+  await shot('port');
+
+  // Aérea: disco de 3000 m centrado en el origen de la sim, sin niebla para ver las 14 islas.
+  await look([0, AERIAL_HEIGHT_M, 0], [0, 0, 0], true);
+  await shot('aerial');
+
+  await page.close();
+  await probe.close();
+}
+
 async function main(): Promise<void> {
   const milestone = parseMilestone(process.argv.slice(2));
   const outDir = resolve(ROOT, 'captures', milestone);
@@ -325,6 +412,8 @@ async function main(): Promise<void> {
       await captureSailScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M4') {
       await captureHandScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M5') {
+      await captureWorldScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

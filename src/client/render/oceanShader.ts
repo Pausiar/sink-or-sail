@@ -24,6 +24,10 @@ export const OCEAN_LOOK = {
   foamNoiseAmp: 0.15,
   foamNoiseScale: 0.5,
   foamStrength: 0.8,
+  /** Espuma de orilla: anchura de la franja de agua fuera del radio de la isla (m) y su ruido de anchura. */
+  shoreBandM: 5,
+  shoreBandNoise: 0.6,
+  shoreStrength: 0.85,
   /** Margen de la máscara del casco (m): cubre la cuña entre las facetas de la piel y la forma exacta. */
   hullMaskMarginM: 0.01,
   /** Especular del sol (Blinn-Phong) y reflejo del disco solar en el cielo reflejado. */
@@ -32,6 +36,9 @@ export const OCEAN_LOOK = {
   sunReflectPower: 300,
   sunReflectGain: 1,
 } as const;
+
+/** Máximo de círculos de isla (orilla) que recibe el shader del océano por uniform. */
+export const OCEAN_SHORE_MAX = 8;
 
 /** Uniforms compartidos por todos los anillos del océano. */
 export type OceanUniforms = Record<string, THREE.IUniform>;
@@ -220,6 +227,9 @@ uniform vec3 uShallowColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform vec3 uZenithColor;
+// Círculos de isla (x, z, radio) en coordenadas de vista, para la espuma de orilla.
+uniform vec4 uShore[${OCEAN_SHORE_MAX}];
+uniform int uShoreCount;
 // Hueco del anillo: su cuadrado interior lo dibuja el anillo más fino (sin solapes).
 uniform vec2 uHoleMin;
 uniform vec2 uHoleMax;
@@ -266,6 +276,19 @@ void main() {
   float jitter = (oceanValueNoise(x0 * ${lit(OCEAN_LOOK.foamNoiseScale)}) - 0.5) * ${lit(OCEAN_LOOK.foamNoiseAmp)};
   float foam = (1.0 - smoothstep(${lit(OCEAN_LOOK.foamJacobianLo)}, ${lit(OCEAN_LOOK.foamJacobianHi)}, J + jitter)) * ${lit(OCEAN_LOOK.foamStrength)};
   col = mix(col, vec3(${lit(0.9)}, ${lit(0.94)}, ${lit(0.95)}), foam);
+  // Espuma de orilla: franja de agua justo fuera del radio de cada isla, donde el heightfield cruza el nivel del mar.
+  // La playa baja hasta 0 m en r (islands.ts), así que la línea de costa es el círculo de radio r.
+  float shoreNoise = oceanValueNoise(x0 * ${lit(OCEAN_LOOK.foamNoiseScale * 2.0)});
+  float shore = 0.0;
+  for (int i = 0; i < ${OCEAN_SHORE_MAX}; i++) {
+    if (i >= uShoreCount) break;
+    vec4 c = uShore[i];
+    float dd = length(x0 - c.xy) - c.z;
+    float band = ${lit(OCEAN_LOOK.shoreBandM)} * (1.0 - ${lit(OCEAN_LOOK.shoreBandNoise)} + ${lit(OCEAN_LOOK.shoreBandNoise)} * 2.0 * shoreNoise);
+    shore = max(shore, (1.0 - smoothstep(0.0, band, dd)) * step(0.0, dd));
+  }
+  float surf = 0.6 + 0.4 * sin(uTime * 1.3 + x0.x * 0.05 + x0.y * 0.03);
+  col = mix(col, vec3(${lit(0.9)}, ${lit(0.94)}, ${lit(0.95)}), shore * surf * ${lit(OCEAN_LOOK.shoreStrength)});
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   // Niebla FogExp2 de la escena: 1 - exp(-d^2 * density^2), d = distancia a la cámara.
@@ -299,5 +322,7 @@ export function createOceanUniforms(): OceanUniforms {
     uZenithColor: { value: new THREE.Color('#2f67b0') },
     uHullInverse: { value: new THREE.Matrix4() },
     uHullMaskOn: { value: 0 },
+    uShore: { value: Array.from({ length: OCEAN_SHORE_MAX }, () => new THREE.Vector4()) },
+    uShoreCount: { value: 0 },
   };
 }

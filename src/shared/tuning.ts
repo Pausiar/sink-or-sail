@@ -414,4 +414,13 @@ export const TUNING = {
     /** Fracción mínima del relieve interior que aporta el fBm (el resto es modulación). */
     noiseMinFrac: 0.55,
   },
+  /** Colisores del mundo: rocas, muelle y escollera (PLAN.md M5.3). Lo usa src/sim/world/worldPhysics.ts. */
+  worldPhysics: {
+    /** Altura del centro de cada roca sobre el nivel del mar (m). 0 = la mitad emergida. */
+    rockCenterYM: 0,
+    /** Muelle del puerto: cuboide centrado en el puerto, eje largo en X (m). */
+    dock: { halfLengthM: 20, halfWidthM: 4, topYM: 1, bottomYM: -3 },
+    /** Escollera: muro de 2 × halfLengthM en Z, a offsetXM al este del puerto (m). */
+    breakwater: { offsetXM: 50, halfLengthM: 60, halfThicknessM: 3, topYM: 2, bottomYM: -4 },
+  },
 } as const;

@@ -28,7 +28,15 @@ describe('ShipBody', () => {
     ];
     expect(allFinite(values)).toBe(true);
     expect(ship.pos.y).toBeCloseTo(TUNING.ship.spawnKeelY, 6);
-    expect(ship.quat.w).toBeCloseTo(1, 6);
+    // M5.3: sale de la salida del WorldSpec con la proa hacia el puerto (rumbo = atan2(dx, dz)).
+    const { start, port } = sim.getWorldSpec();
+    const heading = Math.atan2(port.x - start.x, port.z - start.z);
+    expect(ship.pos.x).toBeCloseTo(start.x, 6);
+    expect(ship.pos.z).toBeCloseTo(start.z, 6);
+    expect(ship.quat.x).toBeCloseTo(0, 6);
+    expect(ship.quat.z).toBeCloseTo(0, 6);
+    expect(ship.quat.y).toBeCloseTo(Math.sin(heading / 2), 6);
+    expect(ship.quat.w).toBeCloseTo(Math.cos(heading / 2), 6);
   });
 
   it('fuera del agua cae por gravedad: caída tras 60 pasos ≈ ½ g t² (±5 %)', async () => {

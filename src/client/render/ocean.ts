@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LOOK_PRESETS, type SunDirection } from '../../shared/lookPresets';
-import { buildOceanShaders, createOceanUniforms, type OceanUniforms } from './oceanShader';
+import { buildOceanShaders, createOceanUniforms, OCEAN_SHORE_MAX, type OceanUniforms } from './oceanShader';
 
 /** Parámetros por frame del océano. Los colores son cadenas hex como en los presets. */
 export interface OceanParams {
@@ -16,6 +16,8 @@ export interface OceanParams {
   sunVisibility?: number;
   /** Inversa de la matriz del barco (mundo a local del casco). Si existe, el océano no se pinta dentro del casco. */
   hullInverse?: THREE.Matrix4 | null;
+  /** Islas próximas (x, z, radio) en coordenadas de vista, para la espuma de orilla. Máx. OCEAN_SHORE_MAX. */
+  shoreCircles?: readonly { x: number; z: number; r: number }[];
 }
 
 /** Constantes de malla (render, no números de diseño). */
@@ -88,6 +90,9 @@ export class Ocean {
     u.uFogDensity!.value = params.fogDensity;
     (u.uZenithColor!.value as THREE.Color).set(params.zenithColor ?? LOOK_PRESETS.clear.zenithColor);
     u.uHullMaskOn!.value = params.hullInverse ? 1 : 0;
+    const shores = (params.shoreCircles ?? []).slice(0, OCEAN_SHORE_MAX);
+    shores.forEach((c, i) => (u.uShore!.value as THREE.Vector4[])[i]!.set(c.x, c.z, c.r, 0));
+    u.uShoreCount!.value = shores.length;
     if (params.hullInverse) (u.uHullInverse!.value as THREE.Matrix4).copy(params.hullInverse);
 
     // Centro de cada anillo: su celda. El hueco del anillo i es el cuadrado completo del anillo i-1.

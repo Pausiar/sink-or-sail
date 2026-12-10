@@ -1,5 +1,26 @@
 import type { EventBase } from '../../shared/types';
 
+/** Tipo de objeto fijo del mundo con el que choca el barco (PLAN.md M5.3). */
+export type ContactKind = 'rock' | 'island' | 'dock' | 'breakwater';
+
+/**
+ * Contacto del barco con un colisor fijo, con fuerza (PLAN.md M5.3). Sin daño todavía: M6 lo leerá.
+ * `normal` es la dirección (unitaria, mundo) de la fuerza sobre el barco. `relVelNormal` es la velocidad
+ * del barco en el punto proyectada sobre esa normal (m/s): negativa = se acerca al objeto.
+ */
+export interface ShipContactData {
+  readonly colliderKind: ContactKind;
+  readonly point: { readonly x: number; readonly y: number; readonly z: number };
+  readonly normal: { readonly x: number; readonly y: number; readonly z: number };
+  readonly forceN: number;
+  readonly relVelNormal: number;
+}
+
+/** Evento de contacto del barco en el bus de la simulación. */
+export interface ShipContactEvent extends EventBase, ShipContactData {
+  readonly type: 'ShipContact';
+}
+
 /** Callback que recibe un evento al drenar la cola. */
 export type EventHandler<E extends EventBase> = (event: E) => void;
 

@@ -6,6 +6,7 @@ import { DT } from './core/clock';
 import { EntityIds } from './core/entityIds';
 import { EventBus } from './core/events';
 import { type GameState, createInitialState, hashState } from './core/state';
+import type { ShipContactEvent } from './core/events';
 import { DeckWorld } from './physics/deckWorld';
 import { PhysicsWorld, initRapier } from './physics/physicsWorld';
 import { ShipBody, type ShipSpawnOptions } from './physics/shipBody';
@@ -16,6 +17,29 @@ import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
 import { stepStations } from './player/interaction';
+import { generateWorld, type WorldSpec } from './world/worldGen';
+import { WorldColliders, shipMotion } from './world/worldPhysics';
+
+/** Evento que sale de la simulación por `drainEvents` (PLAN.md §1.4). */
+export type SimEvent = AnchorEvent | ShipContactEvent;
+
+/** Cuaternión (x, y, z, w) de una rotación alrededor de +Y (rumbo). */
+function yawQuat(yawRad: number): { x: number; y: number; z: number; w: number } {
+  return { x: 0, y: Math.sin(yawRad / 2), z: 0, w: Math.cos(yawRad / 2) };
+}
+
+/** Producto de cuaterniones a ⊗ b (aplica b primero, en marco local). */
+function quatMul(
+  a: { x: number; y: number; z: number; w: number },
+  b: { x: number; y: number; z: number; w: number },
+): { x: number; y: number; z: number; w: number } {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
 
 /** Estado de la simulación: el estado de juego más los campos de sistemas de prueba y la meteorología. */
 export interface SimulationState extends GameState {
@@ -42,7 +66,12 @@ export class Simulation {
   private readonly deck: DeckWorld;
   private readonly playerSystem: PlayerSystem;
   private readonly bus = new EventBus<AnchorEvent>();
+  /** Contactos del casco con el mundo fijo (PLAN.md M5.3). Sin daño todavía. */
+  private readonly contactBus = new EventBus<ShipContactEvent>();
   private readonly shipSystem: ShipSystem;
+  /** Mundo de la semilla (islas, rocas, puerto) y sus colisores Rapier (PLAN.md M5.3). */
+  private readonly worldSpec: WorldSpec;
+  private readonly worldColliders: WorldColliders;
   private ship: ShipBody | null = null;
   private readonly slots = new Map<PlayerId, PlayerSlot>();
   /**
@@ -62,8 +91,15 @@ export class Simulation {
       controls: this.shipSystem.snapshot(null),
     };
     this.physics = new PhysicsWorld();
+    this.worldSpec = generateWorld(seed);
+    this.worldColliders = new WorldColliders(this.physics, this.worldSpec);
     this.deck = DeckWorld.create();
     this.playerSystem = new PlayerSystem(this.deck, this.physics);
+  }
+
+  /** Mundo de la semilla: salida, puerto, islas, rocas y arrecife (PLAN.md M5.1). Referencia viva. */
+  getWorldSpec(): WorldSpec {
+    return this.worldSpec;
   }
 
   /** Fija la meteorología de las olas (multiplicador de amplitud y dirección del viento, rad). */
@@ -112,14 +148,39 @@ export class Simulation {
     this.playerSystem.place(p, pose);
   }
 
-  /** Crea el barco en el mundo físico (una vez) y publica su pose en el estado. */
+  /**
+   * Crea el barco en el mundo físico (una vez) y publica su pose en el estado. Sale de la salida del WorldSpec
+   * con la proa hacia el puerto (PLAN.md M5.3); `options` solo fija calado (`keelYM`) y escora (`rollRad`).
+   */
   spawnShip(options: ShipSpawnOptions = {}): void {
     if (this.ship) {
       throw new Error('spawnShip: el barco ya existe');
     }
     this.ship = ShipBody.create(this.physics, options);
+    const { start, port } = this.worldSpec;
+    const heading = Math.atan2(port.x - start.x, port.z - start.z);
+    const roll = options.rollRad ?? 0;
+    const rollQ = { x: 0, y: 0, z: Math.sin(roll / 2), w: Math.cos(roll / 2) };
+    this.ship.body.setTranslation({ x: start.x, y: options.keelYM ?? TUNING.ship.spawnKeelY, z: start.z }, true);
+    this.ship.body.setRotation(quatMul(yawQuat(heading), rollQ), true);
+    this.worldColliders.registerShip(this.ship.body);
     this.state.ship = this.ship.pose();
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
+  }
+
+  /**
+   * Solo pruebas: coloca el barco en (x, z) con rumbo `yawRad` (0 = +Z) y velocidad `speedMs` hacia proa.
+   * Mantiene la altura y deja la escora a cero.
+   */
+  placeShipForTest(x: number, z: number, yawRad: number, speedMs: number): void {
+    if (!this.ship) throw new Error('placeShipForTest: el barco no existe');
+    const body = this.ship.body;
+    const y = this.ship.pose().pos.y;
+    body.setRotation(yawQuat(yawRad), true);
+    body.setTranslation({ x, y, z }, true);
+    body.setLinvel({ x: speedMs * Math.sin(yawRad), y: 0, z: speedMs * Math.cos(yawRad) }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.state.ship = this.ship.pose();
   }
 
   /**
@@ -142,8 +203,15 @@ export class Simulation {
       const forces = this.shipSystem.step(DT, frames, this.ship.pose());
       this.ship.applyControlForces(forces);
     }
+    // Movimiento previo al paso: la velocidad de impacto de los contactos sale de aquí (PLAN.md M5.3).
+    const preStep = this.ship ? shipMotion(this.ship.body) : null;
     this.physics.step();
-    if (this.ship) this.state.ship = this.ship.pose();
+    if (this.ship && preStep) {
+      for (const c of this.worldColliders.collectShipContacts(preStep)) {
+        this.contactBus.emit({ type: 'ShipContact', ...c });
+      }
+      this.state.ship = this.ship.pose();
+    }
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
     // Jugadores a pie: la gravedad local sale de la orientación del barco ya integrada en este tick.
     // El mar (M4.5) se consulta con el mismo estado de agua que usa el barco.
@@ -162,9 +230,12 @@ export class Simulation {
     }
   }
 
-  /** Eventos emitidos desde la última llamada (p. ej. AnchorDropped, ShipJolt). */
-  drainEvents(): AnchorEvent[] {
-    return this.bus.drain();
+  /**
+   * Eventos emitidos desde la última llamada (p. ej. AnchorDropped, ShipJolt, ShipContact). Primero los del
+   * barco/ancla y después los de contacto; cada grupo en orden de emisión.
+   */
+  drainEvents(): SimEvent[] {
+    return [...this.bus.drain(), ...this.contactBus.drain()];
   }
 
   /** Estado actual (referencia viva, no una copia). */

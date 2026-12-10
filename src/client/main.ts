@@ -18,7 +18,11 @@ import { applyLookPreset, createRenderer } from './render/renderer';
 import { createSceneLights } from './render/lighting';
 import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
+import { OCEAN_SHORE_MAX } from './render/oceanShader';
 import { ShipView } from './render/views/shipView';
+import { IslandsView } from './render/views/islandView';
+import { RocksView } from './render/views/rockView';
+import { PortView } from './render/views/portView';
 import { type HandsMode, PlayerHandsView } from './render/views/playerHandsView';
 import { interactPrompt, PlayerHud } from './ui/hud';
 import { PointerLockInput } from './input/pointerLock';
@@ -112,7 +116,10 @@ window.addEventListener('resize', resize);
 resize();
 
 // La semilla la elige el cliente (única excepción a "sin Math.random": solo para elegir semilla).
-const seed = 1 + Math.floor(Math.random() * (2 ** 31 - 2));
+// En modo prueba se puede fijar con ?seed=N (las capturas de M5 necesitan un mundo reproducible).
+const testSeed = Number(new URLSearchParams(window.location.search).get('seed'));
+const seedFromUrl = (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') && testSeed > 0 ? testSeed : null;
+const seed = seedFromUrl ?? 1 + Math.floor(Math.random() * (2 ** 31 - 2));
 const sim = await Simulation.create(seed);
 sim.setWeather(WAVE_SCALE.clear, TUNING.waves.startWindDirRad);
 sim.spawnShip({ keelYM: -TUNING.ship.draftM });
@@ -125,6 +132,12 @@ sim.addPlayer({
 });
 const shipView = new ShipView();
 scene.add(shipView.group);
+// Mundo visual (M5.4): islas, rocas y puerto con el mismo WorldSpec que usa la sim para sus colisores.
+const world = sim.getWorldSpec();
+const islands = new IslandsView(world);
+const rocks = new RocksView(world);
+const port = new PortView(world);
+scene.add(islands.group, rocks.group, port.group);
 {
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose, sim.getState().controls);
@@ -151,7 +164,9 @@ let renderClockS = 0;
 let paused = false;
 let ready = false;
 let frames = 0;
-const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0 };
+const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0, drawCalls: 0 };
+/** Cámara de inspección (solo pruebas y capturas): pose fija en coordenadas de vista; noFog quita la niebla. */
+let viewOverride: { pos: THREE.Vector3; target: THREE.Vector3; noFog: boolean } | null = null;
 
 /** Avanza un tick de sim con la entrada del jugador local y guarda la pose del barco y del jugador para la interpolación. */
 function stepOnce(): void {
@@ -201,16 +216,28 @@ function render(alpha: number): void {
   if (view.frame === 'world') worldPersonPose(view, firstPerson);
   else firstPersonPose(shipView.group, view, firstPerson);
   rig.applyFirstPerson(firstPerson.position, firstPerson.quaternion);
+  if (viewOverride) {
+    camera.position.copy(viewOverride.pos);
+    camera.lookAt(viewOverride.target);
+  }
   // La cúpula de cielo sigue a la cámara para que nunca quede atrás del radio de la cúpula.
   sky.mesh.position.copy(camera.position);
-  ocean.update(camera, sim.getState().timeS, oceanParams());
+  const timeS = sim.getState().timeS;
+  const oceanP = oceanParams();
+  if (viewOverride?.noFog) oceanP.fogDensity = 0;
+  oceanP.shoreCircles = islands.shoreCircles(camera.position, OCEAN_SHORE_MAX);
+  ocean.update(camera, timeS, oceanP);
+  port.update(camera.position, timeS);
+  if (scene.fog instanceof THREE.FogExp2) scene.fog.density = viewOverride?.noFog ? 0 : LOOK_PRESETS[currentLook].fogDensity;
   debugHud?.update(sim.getState().controls);
-  // HUD y manos solo en primera persona: en vuelo libre (F1) o con un preset fijado la cámara no es la del jugador.
+  // HUD y manos solo en primera persona: en vuelo libre (F1), con un preset fijado o con cámara de inspección.
   const st = sim.getState();
   const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
-  const firstPersonActive = rig.currentMode === 'game' && !rig.isPinned && me !== undefined;
+  const firstPersonActive = rig.currentMode === 'game' && !rig.isPinned && me !== undefined && !viewOverride;
   hud.setActive(firstPersonActive);
   renderer.render(scene, camera);
+  // Llamadas de dibujo de la escena principal (incluye el pase de sombras). Se lee antes de las manos, que reinician el contador.
+  perf.drawCalls = renderer.info.render.calls;
   if (firstPersonActive && me) {
     const mode: HandsMode = me.station?.type === 'helm' ? 'helm' : me.frame === 'world' ? 'swim' : 'idle';
     hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship));
@@ -248,7 +275,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     sky,
     params: oceanParams,
     timeS: () => sim.getState().timeS,
-    occluders: [shipView.group],
+    // Islas, rocas y puerto no deben aparecer en la lectura del mar: su cima se leería como altura del agua.
+    occluders: [shipView.group, islands.group, rocks.group, port.group],
   };
   installTestHooks({
     get ready() {
@@ -288,7 +316,15 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
       return { ...perf };
     },
     camera(preset) {
+      viewOverride = null;
       rig.setPreset(preset);
+    },
+    lookFrom(pos, target, noFog) {
+      viewOverride = {
+        pos: new THREE.Vector3(pos.x, pos.y, pos.z),
+        target: new THREE.Vector3(target.x, target.y, target.z),
+        noFog: noFog === true,
+      };
     },
     placePlayer(pose) {
       sim.placePlayer(LOCAL_PLAYER_ID, pose);
@@ -315,6 +351,9 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
   });
 }
 
+// Compila de una vez los programas de todos los materiales (islas, rocas, puerto incluidos): si no, el primer
+// frame omite lo que aún no compiló y el mundo aparece con retraso.
+renderer.compile(scene, camera);
 // Primer frame dibujado antes de arrancar el bucle: a partir de aquí `ready` es true.
 render(1);
 ready = true;

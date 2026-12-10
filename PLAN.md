@@ -801,3 +801,10 @@ M0 scaffold+núcleo · M1 agua/cielo/luz · M2 barco flota · M3 timón/vela/vie
 3. La cámara en cubierta con oleaje no marea con el roll al 50 %.
 4. El combate es torpe-gracioso y no frustrante.
 5. Una partida real dura 20–30 min y se siente tensa al final.
+
+---
+
+## Erratas (decididas por Sonnet durante la ejecución)
+
+- **M2.4(d):** el rango «0,4–0,9 m de hundimiento con 3000 L» es físicamente imposible para un casco de 14 m y 12 t (línea de flotación ≈ 52 m²: 3 m³ hunden ≈ 0,06 m). El test mide ahora 0,03–0,12 m. El hundimiento visible por inundación (M6.2) se logra con `TUNING.ship.floodMassFactor = 8`: el agua en la bodega cuenta como 8× su masa en la física, de modo que 3000 L hunden ≈ 0,45 m. Es una decisión de jugabilidad, no de física realista.
+- **M2.4(c):** la altura del «centro» se mide con el punto de la flotación de diseño (quilla + 1,6 m), no con el origen en la quilla. Con ese punto, el rango [−2, +3] m se cumple (medido: −1,56 / +2,59).

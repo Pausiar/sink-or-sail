@@ -31,9 +31,10 @@ describe('ShipBody', () => {
     expect(ship.quat.w).toBeCloseTo(1, 6);
   });
 
-  it('sin boyancia cae por gravedad: caída tras 60 pasos ≈ ½ g t² (±5 %)', async () => {
+  it('fuera del agua cae por gravedad: caída tras 60 pasos ≈ ½ g t² (±5 %)', async () => {
     const sim = await Simulation.create(1);
-    sim.spawnShip();
+    // Quilla a 10 m: en 1 s no llega a la superficie, así que no actúa la boyancia (M2.3).
+    sim.spawnShip({ keelYM: 10 });
     const y0 = sim.getState().ship?.pos.y ?? NaN;
     for (let t = 1; t <= 60; t++) sim.step(NO_INPUTS);
     const ship = sim.getState().ship;

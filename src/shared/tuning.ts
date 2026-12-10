@@ -39,6 +39,8 @@ export const TUNING = {
   },
   /** Geometría y números del barco (PLAN.md §2.3, §2.4 y M2.1). Origen: quilla en la sección central. */
   ship: {
+    /** M6: el agua en la bodega pesa como floodMassFactor veces su masa real para que el casco se hunda a la vista (ver PLAN.md, Erratas). */
+    floodMassFactor: 8,
     /** Eslora (m). */
     lengthM: 14,
     /** Calado de diseño: altura de la línea de flotación sobre la quilla (m). */
@@ -115,12 +117,22 @@ export const TUNING = {
     boardingRadiusM: 1.5,
     /** Centro de masa del barco: bajo la cubierta (m) (PLAN.md §1.7, estabilidad). */
     comBelowDeckM: 0.6,
+    /** Centro de masa longitudinal (m, + proa): en el centro de carena (LCB ≈ -0,55 m) para que flote a nivel (M2.3). */
+    comZM: -0.55,
     /** Altura de la quilla al crear el barco, sobre el agua en reposo (m). */
     spawnKeelY: 0.5,
     /** Radios de giro de la inercia (m): cabeceo (eje x), guiñada (eje y), balanceo (eje z).
-     * Balanceo elegido para periodo ≈ 5 s con GM ≈ 4,8 m (ver NOTES.md, M2.2). */
+     * Balanceo: 4,5 m (M2.3; antes 5,5 m, periodo ≈ 5 s). Periodo ≈ 4 s, fuera del periodo de la ola mayor (ver NOTES.md). */
     pitchRadiusM: 4,
     yawRadiusM: 4,
-    rollRadiusM: 5.5,
+    rollRadiusM: 4.5,
+    /** Amortiguación vertical por punto de boyancia a sumersión total (N·s/m), escalada por la fracción sumergida (BUOY_DAMP, M2.3). */
+    buoyDampNsPerM: 4000,
+    /** Arrastre horizontal longitudinal (eje de eslora) sobre la velocidad relativa al agua (N·s/m a sumersión total) (DRAG_LONG). */
+    dragLongNsPerM: 4000,
+    /** Arrastre horizontal lateral (N·s/m a sumersión total) (DRAG_LAT). Unas 12 veces el longitudinal (quilla). */
+    dragLatNsPerM: 48000,
+    /** Arrastre angular (N·m·s/rad a sumersión total) en los tres ejes (DRAG_ANG). */
+    dragAngNmsPerRad: 100000,
   },
 } as const;

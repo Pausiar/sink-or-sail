@@ -45,6 +45,10 @@ export interface BuoyancyPoint {
   readonly heightM: number;
   /** Volumen de casco de la celda bajo la flotación de diseño (m^3). */
   readonly volumeM3: number;
+  /** Volumen de reserva de la celda entre la flotación de diseño y la cubierta (m^3). Aporta empuje cuando el agua sube (M2.3). */
+  readonly reserveVolumeM3: number;
+  /** Centroide del volumen de reserva (m). Si el volumen es 0, es el centro de la celda sobre la flotación. */
+  readonly reservePosition: ShipVec3;
 }
 
 /** Caja alineada con los ejes del barco. */
@@ -95,6 +99,8 @@ const SECTION_COUNT = 11;
 const SUB_X = 4;
 const SUB_Y = 6;
 const SUB_Z = 4;
+/** Subdivisiones en altura del volumen de reserva (entre flotación y cubierta). */
+const SUB_RESERVE_Y = 4;
 
 const HALF_LEN = S.lengthM / 2;
 const DECK_Y = S.draftM + S.freeboardM;
@@ -248,11 +254,38 @@ function buildBuoyancyPoints(): BuoyancyPoint[] {
       const cx = vol > 0 ? sx / vol : xLo + colW / 2;
       const cy = vol > 0 ? sy / vol : baseY + heightM / 2;
       const cz = vol > 0 ? sz / vol : zLo + dz / 2;
+      // Reserva: casco entre la flotación de diseño y la cubierta, con la misma rejilla en x, z.
+      const reserveH = DECK_Y - S.draftM;
+      const dyRes = reserveH / SUB_RESERVE_Y;
+      let rVol = 0;
+      let rx = 0;
+      let ry = 0;
+      let rz = 0;
+      for (let a = 0; a < SUB_X; a++) {
+        for (let b = 0; b < SUB_RESERVE_Y; b++) {
+          for (let c = 0; c < SUB_Z; c++) {
+            const x = xLo + (a + 0.5) * dx;
+            const y = S.draftM + (b + 0.5) * dyRes;
+            const z = zLo + ((c + 0.5) * dz) / SUB_Z;
+            if (Math.abs(x) > hullHalfWidthAt(y, z)) continue;
+            const dv = dx * dyRes * (dz / SUB_Z);
+            rVol += dv;
+            rx += x * dv;
+            ry += y * dv;
+            rz += z * dv;
+          }
+        }
+      }
       points.push({
         position: { x: cx, y: cy, z: cz },
         baseY,
         heightM,
         volumeM3: vol,
+        reserveVolumeM3: rVol,
+        reservePosition:
+          rVol > 0
+            ? { x: rx / rVol, y: ry / rVol, z: rz / rVol }
+            : { x: xLo + colW / 2, y: S.draftM + reserveH / 2, z: zLo + dz / 2 },
       });
     }
   }

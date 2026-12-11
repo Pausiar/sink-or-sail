@@ -735,3 +735,30 @@ preparación de la playa). Con el control de playa ya debería poder probarse; q
 
 No hecho: (1) fallo (b) de fondeo; (2) comprobar el punto (-91, -971) con el controlador; (3) prueba de retirada;
 (4) ajuste de números §2.6 (no se tocó tuning). Criterio sin cumplir: victorias ≥ 75 %, K.O.s 0,3–1,5, tiempo 21–29 min.
+
+### M9.6 — ronda 2 (penetración, fondeo, medición final)
+
+- Penetración (-91, -971), semilla 3: causa real. Con los pies bajo el lecho (-1,55 frente a -0,40) la cápsula queda
+  dentro del terreno, el controlador no devuelve movimiento y la velocidad se anula. Arreglo en
+  `src/sim/player/playerSystem.ts` (`stepSea`): depenetración explícita, los pies suben a lecho + 0,05 m antes de mover.
+  El avance se conserva (2,40 m/s y sube por la playa). Prueba: `tests/unit/swimShoal.test.ts`, caso (-91, -971).
+  Defecto plantado (sin depenetración): falla con 0 m de avance. Restaurado.
+- Fondeo a barlovento (semillas 2, 6, 13). Diagnóstico:
+  - Semilla 6: el barco llega a ~40 m del fondeo con la vela arriada. `nearAnchor` arría la vela a menos de 60 m y no
+    la izaba después, así que se quedaba parado. Histéresis (arriar solo si va rápido, izar si va lento) lo desbloquea
+    (visita 1 completada), pero en las 30 semillas no cambió el resultado global (14/30), así que se revirtió.
+  - Semillas 2 y 13: el viento rota durante la partida (de 5° a 343°, de 349° a 202°) y el barco acaba proa al viento
+    (en irons, velocidad ~0,02 m/s) a 116–132 m del fondeo. Es navegación con viento variable: los bordos de ±55° no
+    lo corrigen. No resuelto.
+  - Fondear a sotavento (primera pasada en `anchorFor`, dentro de 90° del rumbo del viento): empeoró a 8/30 (los barcos
+    no llegaban a la primera isla). Revertido.
+- Medidas finales (código actual, 30 semillas):
+  - explorer: 14/30 (46,7 %), tiempo medio 33,86 min, K.O.s medios 0,00, golpes recibidos medios 0,20. Criterio NO cumplido.
+  - sailor: 27/30 (90 %), 19,78 min. Sin cambios.
+  - Tabla por semilla (no ganadas, fase final): 2 sail (visitas 0), 3 sail (1), 4 sail (2), 5 sail (1), 6 sail (0), 7 sail (0),
+    9 sail (1), 13 sail (0), 14 sail (1), 15 sail (0), 18 sail (1), 19 sail (1), 23 sail (2), 25 sail (0), 28 swimBack (1),
+    30 sail (0). En casi todas el bot se queda en `sail`: no llega a la primera isla o no fondea.
+- Gates: tsc OK, purity OK, vitest 462/462, build OK, scene-audit exit 0. No se tocó cliente: no se ha vuelto a correr
+  e2e en esta ronda.
+- No hecho: fondeo a barlovento con bordos reales (la navegación con viento variable), elección de otra isla, prueba de
+  retirada del esqueleto, ajuste de números §2.6 (no hay causa demostrada).

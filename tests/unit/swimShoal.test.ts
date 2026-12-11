@@ -35,4 +35,9 @@ describe('nado sobre un lomo de arena (M9.6)', () => {
     const r = await swimFrom(-100, -980, 240);
     expect(r.moved).toBeGreaterThan(5);
   });
+
+  it('desde (-91, -971), con los pies bajo el lecho (-0,4 m), sale del empotramiento y avanza más de 5 m (depenetración)', async () => {
+    const r = await swimFrom(-91, -971, 240);
+    expect(r.moved).toBeGreaterThan(5);
+  });
 });

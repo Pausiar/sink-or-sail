@@ -22,7 +22,7 @@ import { SHIP_SHAPE } from '../ship/shipShape';
 import { deckToSea, isOffDeck, ladderRoute, seaToDeck, shipToWorld, worldDirToShip, worldToShip } from './boarding';
 import { ladderInReachFromSea } from './interaction';
 import { createInventory } from './inventory';
-import { isOnFloor, isSwimming, swimVelocity } from './swim';
+import { SWIM_FLOOR_CLEARANCE_M, isOnFloor, isSwimming, swimVelocity } from './swim';
 
 const P = TUNING.player;
 const DEG = Math.PI / 180;
@@ -290,7 +290,10 @@ export class PlayerSystem {
 
     const v = p.worldVel;
     const desired = { x: v.x * DT, y: v.y * DT, z: v.z * DT };
-    const move = moveCharacter(handle, p.worldPos, desired);
+    // Depenetración (M9.6): con los pies bajo el lecho la cápsula está dentro del terreno y el controlador no mueve.
+    // Se sube a la superficie antes de mover; el avance se conserva.
+    const feet = floor > p.worldPos.y ? { ...p.worldPos, y: floor + SWIM_FLOOR_CLEARANCE_M } : p.worldPos;
+    const move = moveCharacter(handle, feet, desired);
     // Como en cubierta: lo que el casco bloquea deja de ser velocidad.
     const blocked = P.characterOffsetM;
     const vel = { x: v.x, y: v.y, z: v.z };

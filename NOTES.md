@@ -438,3 +438,39 @@ Medido:
 - Gate: typecheck OK; purity OK (43 archivos); vitest 41 archivos, 391 pruebas; build OK; scene-audit 0 defectos (1,75 s); e2e 17/17 (3,4 min, una sola ejecución).
 - Tras el e2e se restauraron con `git checkout` 7 archivos de `captures/M2` y `captures/M6` (cambiados por la ejecución); `captures/M7` es nuevo y se conserva.
 - Sim sin cambios: `src/sim` no se ha tocado en M7.5.
+
+
+## M7.6 — Bot explorador con paradas (criterio NO cumplido)
+
+Estado: el explorador completa visitas (fondeo, cubierta, salto, nado, recogida, regreso, levado) pero no de forma
+fiable. Ganadas 9/30, tiempo medio 36.90 min: fuera del criterio 20–28 min. No se han relajado umbrales.
+
+Implementado:
+- `sailorBot.ts`: modo `explorer`; planificación de 2 islas cercanas a la ruta con el viento del primer tick; fondeo en
+  corona con tramo libre y barlovento filtrado (`anchorUpwindDeg`); arriado de vela cerca del fondeo (`anchorSlowM`);
+  fases de cubierta y de mundo.
+- Cambios en código compartido (`setRoute`, `walkTo`), que solo afectan a cubierta-a-cubierta cuando el tramo cruza el
+  ramal: rodeo por el costado (`crossesRamp`, `around`); la clave de `walkTo` incluye si el jugador está en bodega
+  (`inHold`), para recalcular la ruta al cambiar de nivel. Salto desde la regala al pasar de 1,2 m del eje
+  (`jumpFromX`, antes 1,7 m, que no llegaba a saltar).
+- `tuning.ts`: explorerIslands 2, lootRadiusM 40, anchorOffsetM 30, anchorClearM 20, anchorUpwindDeg 70,
+  anchorArriveM 25 (antes 15), anchorSlowM 60, anchorSpeedMs 3 (antes 2), landTolM 3, lootReachM 1.2, jumpMaxS 4,
+  jumpFromX 1,2. `chestHoldS` no se usa.
+- `scripts/sim-run.ts`: `--bot sailor|explorer`; resumen con visitas y objetos.
+
+Medido (30 semillas, `npm run sim -- --seeds 1-30`):
+- sailor (regresión): 27/30, medio 19.78 min, mín 12.13, máx 40.00, 1 hundimiento; tablas sobrantes mín 2, mediana 6,
+  máx 6, media 5.40. Idéntico a la línea base.
+- explorer: 9/30 victorias (30 %); medio 36.90 min, mín 20.50, máx 40.00; 28 partidas > 26 min; hundimientos 0;
+  visitas completas media 0.77 (de 2); objetos y cofres recogidos media 0.30; tablas sobrantes mín 3, mediana 6,
+  máx 8, media 5.67.
+- Gates: typecheck OK; purity OK; vitest 41 archivos, 391 pruebas OK; build OK; scene-audit exit 0 (1,62 s).
+
+Causas del resto del tiempo (no resueltas):
+1. Muchas partidas no completan la segunda visita: el barco llega a la zona de fondeo con viento cambiante (135°–177°)
+   y el fondeo tarda o se hace lejos; la navegación de tramos cortos a barlovento sigue siendo débil.
+2. Tras cada visita el jugador queda en la rampa al volver al timón y la ruta tarda en salir (se resolvió el caso de
+   seed 1 con el rodeo, no en todas las semillas).
+
+Pendiente: pruebas unitarias del explorador (no escritas), defecto sembrado (bot que no recoge) y su detección, y la
+mejora de la navegación a fondeos a barlovento para acercarse al criterio.

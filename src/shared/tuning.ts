@@ -597,5 +597,27 @@ export const TUNING = {
     bucketStartZ: 0,
     /** Tope de duración de una partida simulada (min). Por encima se corta y cuenta como no ganada. */
     maxRunMin: 40,
+    /** Explorador (PLAN.md M7.6): islas que visita (las más cercanas a la ruta salida→puerto). */
+    explorerIslands: 2,
+    /** Radio (m) desde el desembarco dentro del que recoge todo lo visible. */
+    lootRadiusM: 40,
+    /** Fondeo: distancia (m) del punto de anclaje a la orilla de la isla y holgura mínima a otros obstáculos (m). */
+    anchorOffsetM: 30,
+    anchorClearM: 20,
+    /** Un fondeo no queda a menos de esta desviación del viento de frente desde la salida (en ceñida no llega). */
+    anchorUpwindDeg: 70,
+    /** El barco fondea al estar a menos de esta distancia (m) del punto y con menos de anchorSpeedMs (m/s). */
+    anchorArriveM: 25,
+    /** Explorador: a esta distancia del fondeo se arría la vela para frenar (M7.6). */
+    anchorSlowM: 60,
+    anchorSpeedMs: 3,
+    /** Llegada al desembarco desde el agua (m) y alcance para recoger un objeto o abrir un cofre (m). */
+    landTolM: 3,
+    lootReachM: 1.2,
+    /** Tope de salto desde la borda (s) antes de reintentar; tope de sostener E en un cofre (s). */
+    jumpMaxS: 4,
+    /** Explorador: se salta desde la regala al pasar de este x (m, desde el eje); con 1.7 no llega a saltar (M7.6). */
+    jumpFromX: 1.2,
+    chestHoldS: 1.5,
   },
 } as const;

@@ -45,9 +45,9 @@ import { applyDamage, registerWeaponHit } from './combat/damage';
 import { spawnDebris, stepDebris } from './combat/debris';
 import { createDummy, dummyCenter, kickDummy, stepDummy } from './items/dummy';
 import { spawnBones } from './combat/debris';
-import { buildNavGrid, NavBudget, type NavGrid } from './enemies/islandNav';
+import { buildNavGrid, nearestWalkable, NavBudget, type NavGrid } from './enemies/islandNav';
 import { awakeEnemies, createEnemies } from './enemies/spawner';
-import { hitEnemy, type Enemy, type EnemyCtx } from './enemies/enemyCommon';
+import { hitEnemy, makeEnemy, type Enemy, type EnemyCtx } from './enemies/enemyCommon';
 import { stepSnake } from './enemies/snake';
 import { stepSkeleton } from './enemies/skeleton';
 import { hurtPlayer, stepHealth } from './player/health';
@@ -379,6 +379,27 @@ export class Simulation {
       this.playerSystem.step(p, inputs.get(p.id) ?? emptyInputFrame(), gravity, sea);
     }
     this.stepCombat(inputs);
+  }
+
+  /**
+   * Solo pruebas y capturas (M9.5): crea un enemigo `kind` a `distM` delante del jugador `playerId`, que debe estar a
+   * pie en el mundo y dentro de una isla. Devuelve su id.
+   */
+  spawnEnemyNearPlayer(kind: 'serpent' | 'skeleton', playerId: PlayerId, distM: number): number {
+    this.assertAlive('spawnEnemyNearPlayer');
+    const p = this.state.players.find((q) => q.id === playerId);
+    if (!p || p.frame !== 'world') throw new Error('spawnEnemyNearPlayer: el jugador debe estar a pie en el mundo');
+    const idx = this.islandFields.findIndex((f) => Math.hypot(p.worldPos.x - f.x, p.worldPos.z - f.z) <= f.r);
+    if (idx < 0) throw new Error('spawnEnemyNearPlayer: el jugador no está en una isla');
+    const field = this.islandFields[idx]!;
+    const tx = p.worldPos.x + Math.sin(p.yaw) * distM;
+    const tz = p.worldPos.z + Math.cos(p.yaw) * distM;
+    const home = nearestWalkable(this.navGrids[idx]!, tx, tz);
+    if (!home) throw new Error('spawnEnemyNearPlayer: sin punto transitable');
+    const hp = kind === 'serpent' ? TUNING.enemies.serpent.hp : TUNING.enemies.skeleton.hp;
+    const e = makeEnemy(this.entityIds.create(), kind, idx, home, hp, (x, z) => sampleIslandHeight(field, x, z));
+    this.state.enemies.push(e);
+    return e.id;
   }
 
   /** Combate (M8.1–M8.3): golpes del jugador con su arma o puños, daño, empuje, desgaste y restos; luego el saco y los restos avanzan. */

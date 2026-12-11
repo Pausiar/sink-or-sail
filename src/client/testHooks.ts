@@ -87,6 +87,19 @@ export interface GameHooks {
   primary(on: boolean): void;
   /** Efectos de golpe disparados (M8.4): contadores y registro por tick de sim. */
   fx(): { readonly hits: number; readonly misses: number; readonly log: readonly FxRecord[] };
+  /** Coloca un enemigo (solo pruebas, M9.5) a distM metros por delante del jugador local; devuelve su id. */
+  spawnEnemy(kind: 'serpent' | 'skeleton', distM: number): number;
+  /** Vistas de enemigos dibujadas en el último frame, y golpes recibidos por el jugador local (M9.5). */
+  enemyStats(): {
+    readonly skeletons: number;
+    readonly serpents: number;
+    readonly debris: number;
+    readonly awake: number;
+    readonly skipped: number;
+    readonly playerHits: number;
+  };
+  /** Viñeta de daño (0 a 1) y golpes recibidos (M9.5). */
+  hudState(): { readonly vignette: number; readonly damageHits: number };
 }
 
 declare global {

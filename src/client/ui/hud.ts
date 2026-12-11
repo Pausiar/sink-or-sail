@@ -539,3 +539,55 @@ export class EndScreen {
     this.root.style.display = 'flex';
   }
 }
+
+/** Indicador de daño (PLAN.md M9.5): viñeta roja breve al recibir un golpe y barra de vida del jugador. */
+export class DamageHud {
+  private readonly vignette: HTMLDivElement;
+  private readonly hpFill: HTMLDivElement;
+  private readonly hpText: HTMLDivElement;
+  private opacity = 0;
+
+  constructor(parent: HTMLElement) {
+    this.vignette = document.createElement('div');
+    this.vignette.dataset.testid = 'damage-vignette';
+    this.vignette.style.cssText =
+      'position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(200,20,20,0.85) 100%);';
+    parent.appendChild(this.vignette);
+    const bar = document.createElement('div');
+    bar.dataset.testid = 'hp-bar';
+    bar.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:220px;pointer-events:none;';
+    this.hpText = document.createElement('div');
+    this.hpText.style.cssText = 'font:12px sans-serif;color:#fff;text-shadow:0 0 2px #000;text-align:center;';
+    const track = document.createElement('div');
+    track.style.cssText = 'height:8px;background:rgba(0,0,0,0.5);border:1px solid #000;';
+    this.hpFill = document.createElement('div');
+    this.hpFill.style.cssText = 'height:100%;width:100%;background:#c83232;';
+    track.appendChild(this.hpFill);
+    bar.append(this.hpText, track);
+    parent.appendChild(bar);
+  }
+
+  /** Dispara la viñeta (opacidad 1). Se llama en el mismo paso de sim que el evento PlayerHit. */
+  flashDamage(): void {
+    this.opacity = 1;
+    this.vignette.style.opacity = '1';
+  }
+
+  /** Decae la viñeta en ~0,4 s con el reloj de render (sin azar). */
+  update(dtS: number): void {
+    if (this.opacity <= 0) return;
+    this.opacity = Math.max(0, this.opacity - dtS * 2.5);
+    this.vignette.style.opacity = String(this.opacity);
+  }
+
+  /** Opacidad actual de la viñeta (0 a 1), para pruebas. */
+  vignetteOpacity(): number {
+    return this.opacity;
+  }
+
+  setHealth(hp: number, max: number): void {
+    const frac = Math.max(0, Math.min(1, hp / max));
+    this.hpFill.style.width = `${(frac * 100).toFixed(1)}%`;
+    this.hpText.textContent = `${Math.ceil(hp)} / ${max}`;
+  }
+}

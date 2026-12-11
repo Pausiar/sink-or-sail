@@ -677,6 +677,8 @@ async function main(): Promise<void> {
       await captureItemScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M8') {
       await captureCombatScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M9') {
+      await captureEnemyScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }
@@ -698,3 +700,134 @@ main().catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : err);
   process.exitCode = 1;
 });
+
+/** Escenas de enemigos (PLAN.md M9.5): captures/M9/{skeleton-windup,snake-lunge-before,snake-lunge,bones}.png. */
+async function captureEnemyScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+  watchPage(page, failures);
+  await page.goto(baseUrl);
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+  const seed = await page.evaluate(() => window.__game?.seed ?? 0);
+  const { generateWorld } = await import('../src/sim/world/worldGen');
+  const { buildIslandField, sampleIslandHeight } = await import('../src/sim/world/islands');
+  const world = generateWorld(seed);
+  // Isla más cercana al inicio; el jugador pisa su suelo en el centro, mirando a +z.
+  const isl = world.islands.reduce((a, b) => (Math.hypot(a.x - world.start.x, a.z - world.start.z) <= Math.hypot(b.x - world.start.x, b.z - world.start.z) ? a : b));
+  const groundY = sampleIslandHeight(buildIslandField(isl), isl.x, isl.z);
+  await page.evaluate(
+    ([x, y, z]: readonly [number, number, number]) => {
+      const g = window.__game;
+      if (!g) throw new Error('window.__game no existe');
+      g.pause();
+      g.giveItems(['oar']);
+      g.placePlayer({ frame: 'world', feet: { x, y, z }, yaw: 0, pitch: -0.5 });
+      g.step(2);
+      g.events();
+    },
+    [isl.x, groundY, isl.z] as const,
+  );
+  const shot = async (name: string): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    const calls = await page.evaluate(() => window.__game?.perf().drawCalls ?? -1);
+    console.log(`${name}: ${file} (draw calls ${calls})${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+  };
+  type EnemySnap = { id: number; kind: string; phase: string; lungeS: number; pos: { x: number; y: number; z: number } };
+  const enemyOf = (id: number) =>
+    page.evaluate((eid: number) => {
+      const st = window.__game?.state() as { enemies?: EnemySnap[] } | undefined;
+      return st?.enemies?.find((e) => e.id === eid) ?? null;
+    }, id) as Promise<EnemySnap | null>;
+  // Remo en mano y golpes hasta que la sim marca muerto al enemigo (limpia la escena para la siguiente).
+  const swingUntilDead = async (id: number): Promise<void> => {
+    await page.evaluate(() => window.__game?.giveItems(['oar']));
+    for (let i = 0; i < 40; i++) {
+      if ((await enemyOf(id))?.phase === 'dead') break;
+      await page.evaluate(() => {
+        window.__game?.primary(true);
+        window.__game?.step(1);
+        window.__game?.primary(false);
+        window.__game?.step(60);
+      });
+    }
+    await page.evaluate(() => window.__game?.step(120));
+  };
+  // Cámara de inspección lateral (sin niebla): ve el cuerpo entero del enemigo a unos 3,5 m.
+  const sideCam = (c: { x: number; y: number; z: number }, dist: number, lift: number) =>
+    page.evaluate(
+      ([cx, cy, cz, d, l]: readonly [number, number, number, number, number]) =>
+        window.__game?.lookFrom({ x: cx + d, y: cy + l, z: cz - d }, { x: cx, y: cy + 0.7, z: cz }, true),
+      [c.x, c.y, c.z, dist, lift] as const,
+    );
+
+  // Huesos: esqueleto a 1,7 m, remo hasta que la sim lo marca muerto; después, cámara sobre los restos.
+  // Sin otros enemigos cerca (el orden de escenas lo garantiza) y con el remo en la mano.
+  await page.evaluate(() => window.__game!.giveItems(['oar']));
+  const sk2 = await page.evaluate(() => window.__game!.spawnEnemy('skeleton', 1.7));
+  let dead = false;
+  // Tick a tick: la captura se toma en el tick de la muerte, con los huesos aún junto al cuerpo.
+  for (let i = 0; i < 40 && !dead; i++) {
+    await page.evaluate(() => {
+      window.__game?.primary(true);
+      window.__game?.step(1);
+      window.__game?.primary(false);
+    });
+    for (let t = 0; t < 60 && !dead; t++) {
+      await page.evaluate(() => window.__game?.step(1));
+      dead = (await enemyOf(sk2))?.phase === 'dead';
+    }
+  }
+  if (!dead) failures.push('bones: el esqueleto no murió con el remo');
+  const debris = await page.evaluate(() => {
+    const st = window.__game?.state() as { debris?: { pos: { x: number; y: number; z: number }; frame: string }[] } | undefined;
+    return (st?.debris ?? []).filter((d) => d.frame === 'world').map((d) => d.pos);
+  });
+  if (debris.length === 0) failures.push('bones: no hay restos en el mundo');
+  const center = debris.length > 0
+    ? { x: debris.reduce((a, d) => a + d.x, 0) / debris.length, y: debris.reduce((a, d) => a + d.y, 0) / debris.length, z: debris.reduce((a, d) => a + d.z, 0) / debris.length }
+    : (await enemyOf(sk2))?.pos ?? { x: isl.x, y: groundY, z: isl.z };
+  void center;
+  // Unos 20 ticks (0,33 s) después de la muerte: los huesos ya salieron del cuerpo y se ven en el suelo.
+  await page.evaluate(() => window.__game?.step(20));
+  const dead2 = await enemyOf(sk2);
+  await sideCam(dead2?.pos ?? center, 2.6, 1.0);
+  console.log(`bones: restos en el mundo ${debris.length}, muerte en (${dead2?.pos.x.toFixed(2)}, ${dead2?.pos.y.toFixed(2)}, ${dead2?.pos.z.toFixed(2)})`);
+  await shot('bones');
+  // Esqueleto a 3 m: se acerca, y se captura en mitad del aviso, con el cuerpo entero en cuadro.
+  const sk = await page.evaluate(() => window.__game!.spawnEnemy('skeleton', 3.0));
+  for (let i = 0; i < 300; i++) {
+    if ((await enemyOf(sk))?.phase === 'windup') break;
+    await page.evaluate(() => window.__game?.step(1));
+  }
+  await page.evaluate(() => window.__game?.step(28));
+  const skNow = await enemyOf(sk);
+  if (skNow) await sideCam(skNow.pos, 3.5, 1.2);
+  await shot('skeleton-windup');
+  await swingUntilDead(sk);
+
+  // Serpiente a 2 m: un fotograma antes del salto (atacando, sin estirarse) y otro durante el salto.
+  const sn = await page.evaluate(() => window.__game!.spawnEnemy('serpent', 2.0));
+  for (let i = 0; i < 400; i++) {
+    const e = await enemyOf(sn);
+    if (e?.phase === 'attack' && e.lungeS === 0) break;
+    await page.evaluate(() => window.__game?.step(1));
+  }
+  const snBefore = await enemyOf(sn);
+  if (snBefore) await sideCam(snBefore.pos, 2.4, 0.1);
+  await shot('snake-lunge-before');
+  for (let i = 0; i < 400; i++) {
+    if (((await enemyOf(sn))?.lungeS ?? 0) > 0) break;
+    await page.evaluate(() => window.__game?.step(1));
+  }
+  await page.evaluate(() => window.__game?.step(6));
+  const snDuring = await enemyOf(sn);
+  if (snDuring) await sideCam(snDuring.pos, 2.4, 0.1);
+  await shot('snake-lunge');
+  await swingUntilDead(sn);
+
+  await page.close();
+  await probe.close();
+}

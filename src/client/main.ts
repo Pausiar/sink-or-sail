@@ -23,7 +23,8 @@ import { Ocean, type OceanParams } from './render/ocean';
 import { OCEAN_SHORE_MAX } from './render/oceanShader';
 import { ShipView } from './render/views/shipView';
 import { ItemViews, aimTarget, type ShowcaseInfo } from './render/views/itemViews';
-import { inventoryBarView } from './ui/hud';
+import { inventoryBarView, DamageHud } from './ui/hud';
+import { EnemyViews } from './render/views/enemyViews';
 import { addToSlots } from '../sim/player/inventory';
 import { itemDef, type ItemDefId } from '../sim/items/itemDefs';
 import { HoleView } from './render/views/holeView';
@@ -208,6 +209,10 @@ const hitFx = new HitFx(shake, {
   },
 });
 scene.add(hitFx.group);
+// Enemigos de isla y restos (M9.5): esqueletos y serpientes en el mundo; restos de cubierta en el grupo del barco.
+const enemyViews = new EnemyViews(scene, shipView.group);
+const damageHud = new DamageHud(document.body);
+let playerHits = 0;
 const dummyView = new DummyView();
 shipView.group.add(dummyView.mesh);
 const swing = new SwingTracker();
@@ -317,6 +322,15 @@ function stepOnce(): void {
   const after = sim.getState();
   const meA = after.players.find((q) => q.id === LOCAL_PLAYER_ID);
   if (events.some((e) => e.type === 'MeleeHit')) swing.markHit();
+  // Golpe recibido (M9.5): la viñeta se dispara en el mismo paso que el evento PlayerHit (solo hay un jugador humano).
+  // La viñeta decae por tick de sim (no por el reloj de render): en pausa no se mueve y el golpe queda en el mismo paso.
+  damageHud.update(DT);
+  for (const e of events) {
+    if (e.type === 'PlayerHit') {
+      damageHud.flashDamage();
+      playerHits += 1;
+    }
+  }
   const view = swing.view();
   hitFx.onStep(events, {
     tick: after.tick,
@@ -390,6 +404,15 @@ function render(alpha: number): void {
   else firstPersonPose(shipView.group, view, firstPerson);
   // Sacudida y traspié (M8.4) con el tiempo de render del frame; en pausa no avanzan.
   dummyView.update(sim.getState().dummy);
+  // Enemigos despiertos y restos (M9.5): solo los que la sim considera despiertos se dibujan.
+  enemyViews.update({
+    enemies: hullSt.enemies,
+    players: hullSt.players.filter((p) => p.frame === 'world' && p.koS <= 0).map((p) => ({ x: p.worldPos.x, z: p.worldPos.z })),
+    debris: hullSt.debris,
+    renderTimeS: renderClockS,
+  });
+  const hpMe = hullSt.players.find((p) => p.id === LOCAL_PLAYER_ID);
+  if (hpMe) damageHud.setHealth(hpMe.health, TUNING.player.healthMax);
   const fxAngles = hitFx.update(frameDeltaS, renderClockS);
   rig.applyFirstPerson(firstPerson.position, firstPerson.quaternion, fxAngles);
   if (viewOverride) {
@@ -522,6 +545,15 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     primary(on: boolean) {
       local.onMouseButton(0, on);
+    },
+    spawnEnemy(kind: 'serpent' | 'skeleton', distM: number) {
+      return sim.spawnEnemyNearPlayer(kind, LOCAL_PLAYER_ID, distM);
+    },
+    enemyStats() {
+      return { ...enemyViews.getStats(), playerHits };
+    },
+    hudState() {
+      return { vignette: damageHud.vignetteOpacity(), damageHits: playerHits };
     },
     fx() {
       return { hits: hitFx.hits, misses: hitFx.misses, log: hitFx.log.slice() as readonly FxRecord[] };

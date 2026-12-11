@@ -631,3 +631,57 @@ Defectos plantados (revertidos, md5 verificado):
 
 Gates: typecheck OK; purity OK (54 archivos); vitest 49 archivos, 457 pruebas OK; build OK; scene-audit exit 0 (0
 defectos). No se extendió scene-audit a enemigos. No se ejecutó e2e (no se tocó cliente). No hay commit ni push.
+
+
+## M9.5 — Vistas de enemigos, daño y restos (cliente)
+
+Archivos: `src/client/render/views/enemyViews.ts` (nuevo), `src/client/ui/hud.ts` (clase `DamageHud`), `src/client/main.ts`,
+`src/client/testHooks.ts`, `scripts/capture.ts` (`captureEnemyScenes`, `--milestone M9`), `tests/e2e/enemies.spec.ts`.
+Cambio fuera del cliente, necesario para el hook de prueba: `Simulation.spawnEnemyNearPlayer` en `src/sim/simulation.ts`.
+
+- Esqueleto: cráneo (esfera) unido a la columna, costillas (toros) y huesos (cilindros) con `InstancedMesh` compartidos.
+  Pose por fase en `skeletonPose` (función pura): zancada por distancia recorrida, brazo levantado en el aviso
+  (θ = 0,3 + 2,5·progreso, llega a ~2,8 rad al final), traqueteo 0,05·sin(60t), golpe, quieto, muerto (oculto).
+- Serpiente: `TubeGeometry` de 12 segmentos con ondulación; el salto estira el cuerpo y levanta la cabeza. Una malla
+  por serpiente despierta, reconstruida cada frame.
+- Tope: `SKELETON_CAP` y `SERPENT_CAP` = `TUNING.enemies.maxActive` (40). Ya no hay tope de 16. `EnemyViewStats.awake`
+  y `skipped` cuentan los despiertos y los no dibujados; `skipped` debe ser 0 (la e2e lo comprueba).
+- Restos: huesos y astillas en `InstancedMesh`, dos grupos (mar y cubierta).
+- Daño: `DamageHud.flashDamage()` en el mismo paso de sim que `PlayerHit`. La viñeta decae 2,5/s por tick de sim (no por
+  el reloj de render): en pausa no se mueve.
+- Barra de vida: `DamageHud.setHealth` con `player.health / healthMax`.
+
+Medidas (vista aérea ~45 m, semilla aleatoria por carga):
+- 40 despiertos reales (client `awake` = 40, dibujados 20 esqueletos + 20 serpientes, omitidos 0).
+- Draw calls: 53 (contador `renderer.info` de la escena principal; no cuenta el pase de manos). Triángulos: 121 904.
+- Capturas de escena (con 1 enemigo cada una): 47 a 98 draw calls según la escena.
+
+Bug de la captura `bones` (corregido, era de escena no de sim): el esqueleto de 3 m de la escena anterior seguía vivo,
+golpeaba al jugador y la sim le quitaba el remo (soltar el objeto al recibir golpe). Los golpes siguientes eran a puño y
+el esqueleto no moría. Ahora `bones` va primero, se da el remo antes de golpear, se detecta la muerte por `phase === 'dead'`
+tick a tick, y cada enemigo se mata después de su captura (`swingUntilDead`). La sim verificada: el esqueleto muere con 5
+golpes de remo (45 a 0) y deja 23 a 25 restos.
+
+Capturas (`captures/M9/`), leídas y descritas:
+- `skeleton-windup.png`: cuerpo entero a ~3,5 m, sin cortar. Brazo izquierdo levantado con claridad, derecho menos. Se
+  lee como esqueleto; las costillas siguen siendo aros finos y el color es gris claro sobre hierba (contraste moderado).
+- `snake-lunge-before.png`: serpiente antes del salto, vista desde el suelo. Sin contraste fuerte con el fondo.
+- `snake-lunge.png`: serpiente en pleno salto, cuerpo curvado y cabeza alzada sobre el cielo. Se ve el salto.
+- `bones.png`: encuadre a 2,6 m, 20 ticks después de la muerte. Se ven dos cráneos (esferas), costillas (medias arcadas)
+  y huesos largos sobre la hierba. Se reconocen piezas, no un esqueleto entero: el cráneo se lee como bola y la costilla
+  como aleta. Parcial.
+
+Tests:
+- `tests/e2e/enemies.spec.ts`: enemigo creado tiene vista; en el paso del primer golpe, viñeta > 0, contador de golpes
+  igual a `hudState` y ningún enemigo despierto sin dibujar. Pasa en aislado y en la suite completa (19/19).
+- Defecto plantado 1 (vista de serpiente desactivada con `e.id < 0`): falla en `serpents > before`. Restaurado, md5 OK.
+- Defecto plantado 2 (viñeta retrasada un paso, `pendingFlashDefect`): falla en `vignette > 0` (recibido 0). Restaurado, md5 OK.
+- Gates: tsc OK; purity OK (54 archivos); vitest 49 archivos / 457 tests OK; build OK; scene-audit exit 0; e2e completo
+  19/19 OK. Después `git checkout captures/M2 captures/M6`. No hay commit ni push.
+
+Restos (cambio visual, sin tocar sim ni tuning): los huesos de `spawnBones` se dibujan en tres mallas por tipo y lado
+(cráneo esfera r 0,25; costilla media arcada r 0,2; hueso largo 0,5 m), 2 a 2,5 veces el tamaño anterior. El tipo sale de
+`id % 3` (determinista, solo visual). Astillas sin cambios.
+
+No hecho: `snake-lunge-before.png` tiene poco contraste; el cráneo y la costilla no son todavía reconocibles como esqueleto
+completo; scene-audit no se extendió a enemigos.

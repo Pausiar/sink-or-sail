@@ -21,6 +21,10 @@ import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
 import { OCEAN_SHORE_MAX } from './render/oceanShader';
 import { ShipView } from './render/views/shipView';
+import { ItemViews, aimTarget, type ShowcaseInfo } from './render/views/itemViews';
+import { inventoryBarView } from './ui/hud';
+import { addToSlots } from '../sim/player/inventory';
+import { itemDef, type ItemDefId } from '../sim/items/itemDefs';
 import { HoleView } from './render/views/holeView';
 import { FloodView } from './render/views/floodView';
 import { WaterJets } from './render/fx/waterJets';
@@ -171,6 +175,10 @@ let hudEvents = new HudEvents();
 let restarting = false;
 const shipView = new ShipView();
 scene.add(shipView.group);
+// Objetos sueltos, cofres en el mundo y objetos de cubierta (M7.5): los de cubierta cuelgan del barco.
+const itemViews = new ItemViews();
+scene.add(itemViews.worldGroup, itemViews.showcaseGroup);
+shipView.group.add(itemViews.deckGroup);
 // Agujeros (M6.1), agua de bodega (M6.2) y chorros (M6.6). Agujeros y agua van en el grupo del barco (coordenadas
 // locales); chorros y salpicaduras van en la escena (mundo).
 const holeView = new HoleView();
@@ -343,6 +351,8 @@ function render(alpha: number): void {
   const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
   const firstPersonActive = rig.currentMode === 'game' && !rig.isPinned && me !== undefined && !viewOverride;
   hud.setActive(firstPersonActive);
+  // Objetos y cofres (M7.5): el objetivo resaltado es el que E cogería o abriría, solo en primera persona.
+  itemViews.sync(st, me && firstPersonActive ? aimTarget(st, me) : null);
   // Pantalla de fin (M6.7): visible con la partida terminada, salvo con cámara fijada o de inspección (capturas).
   endScreen.update(rig.isPinned || viewOverride ? null : endView(st.phase, st, hudEvents));
   // Brújula (M5.5): visible salvo con un preset fijado (capturas). Rumbo = dirección horizontal de la cámara.
@@ -369,6 +379,7 @@ function render(alpha: number): void {
     hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship));
     // Estado de la partida (M6.7): agua, casco, contadores, objeto en mano, aviso y flecha al agujero más cercano.
     hud.updateStatus(statusView(st, me));
+    hud.updateInventory(inventoryBarView(me.inventory));
     hud.setLeak(hudEvents.leakActive(st.timeS));
     hud.updateArrow(holeArrowVisible(me, st.hull.holes) ? nearestOpenHole(st.hull.holes, me.localPos, me.yaw) : null);
     hands.update(
@@ -497,6 +508,18 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     disposedSims() {
       return disposedSims;
+    },
+    spawnShowcase(): ShowcaseInfo {
+      return itemViews.spawnShowcase();
+    },
+    highlightShowcase(index: number | null) {
+      itemViews.highlightShowcase(index);
+    },
+    giveItems(defIds: readonly ItemDefId[]) {
+      const me = sim.getState().players.find((q) => q.id === LOCAL_PLAYER_ID);
+      if (!me) throw new Error('giveItems: no hay jugador local');
+      // itemDef lanza si el id no existe: los ids vienen del código de la prueba.
+      for (const id of defIds) addToSlots(me.inventory, { defId: itemDef(id as ItemDefId).id, liters: 0 });
     },
     placeShip(x, z, yawRad, speedMs) {
       sim.placeShipForTest(x, z, yawRad, speedMs);

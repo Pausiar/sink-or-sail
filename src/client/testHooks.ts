@@ -76,6 +76,12 @@ export interface GameHooks {
   disposedSims(): number;
   /** Teletransporta el barco (solo pruebas, M6.7): (x, z) con rumbo `yawRad` (0 = +z) y `speedMs` hacia proa. */
   placeShip(x: number, z: number, yawRad: number, speedMs: number): void;
+  /** Estantería de muestra con todos los objetos (solo DEV y pruebas, M7.5): visual, fuera de la sim. */
+  spawnShowcase(): { readonly count: number; readonly center: { readonly x: number; readonly y: number; readonly z: number } };
+  /** Resalta una pieza de la estantería por su índice, o quita el resaltado con null (M7.5, solo pruebas). */
+  highlightShowcase(index: number | null): void;
+  /** Pone objetos en las ranuras del jugador local (solo pruebas, M7.5): sin tope de cantidad, para capturas del inventario. */
+  giveItems(defIds: readonly string[]): void;
 }
 
 declare global {

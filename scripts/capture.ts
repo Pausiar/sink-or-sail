@@ -30,6 +30,10 @@ const SHOT_HEIGHT = 720;
 const STEP_TICKS = 30;
 const READY_TIMEOUT_MS = 30_000;
 const SERVER_TIMEOUT_MS = 30_000;
+/** Escenas de objetos (M7.5): distancia de la cámara a la estantería (m), pieza resaltada y ranuras de la barra. */
+const SHOWCASE_DIST_M = 6.5;
+const SHOWCASE_HIGHLIGHT = 15; // la brea (negra): el brillo amarillo se ve sobre ella
+const INVENTORY_ITEMS = ['oar', 'banana', 'rum', 'planks2', 'tar'] as const;
 /** Escenas de la vela (M3.6). Viento de 8 m/s, como la polar de §2.3. */
 const SAIL_WIND_MS = 8;
 const SAIL_TICKS = 240;
@@ -394,6 +398,62 @@ async function captureWorldScenes(browser: Browser, baseUrl: string, outDir: str
   await probe.close();
 }
 
+/** Escenas de objetos (M7.5): captures/M7/{showcase,inventory}.png. Estantería de muestra y barra de ranuras. */
+async function captureItemScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const open = async (): Promise<Page> => {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    return page;
+  };
+  const shot = async (page: Page, name: string): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    console.log(`${name}: ${file}${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+  };
+
+  // Estantería con todos los objetos, sin niebla, y una pieza resaltada (contorno).
+  const showcase = await open();
+  const info = await showcase.evaluate(
+    ([n, dist]) => {
+      const g = window.__game;
+      if (!g) throw new Error('window.__game no existe');
+      g.pause();
+      const r = g.spawnShowcase();
+      g.highlightShowcase(n);
+      const c = r.center;
+      g.lookFrom({ x: c.x, y: c.y + 0.5, z: c.z - dist }, { x: c.x, y: c.y, z: c.z }, true);
+      g.step(30);
+      return r;
+    },
+    [SHOWCASE_HIGHLIGHT, SHOWCASE_DIST_M] as const,
+  );
+  console.log(`showcase: ${info.count} piezas`);
+  if (info.count < 2) failures.push(`estantería con ${info.count} piezas`);
+  await shot(showcase, 'showcase');
+  await showcase.close();
+
+  // Barra de ranuras en primera persona, con cinco objetos de tipos distintos.
+  const hud = await open();
+  await hud.evaluate(
+    (ids) => {
+      const g = window.__game;
+      if (!g) throw new Error('window.__game no existe');
+      g.pause();
+      g.giveItems(ids);
+      g.step(30);
+    },
+    [...INVENTORY_ITEMS] as string[],
+  );
+  await shot(hud, 'inventory');
+  await hud.close();
+  await probe.close();
+}
+
 /** Escenas de casco (M6.6): semilla 1, barco en la salida. Agujeros, parche y agua con los hooks de prueba. */
 const HULL_SEED = 1;
 /** Frames de rAF a esperar tras preparar la escena: los chorros y la espuma se integran con el reloj de render. */
@@ -555,6 +615,8 @@ async function main(): Promise<void> {
       await captureWorldScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M6') {
       await captureHullScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M7') {
+      await captureItemScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

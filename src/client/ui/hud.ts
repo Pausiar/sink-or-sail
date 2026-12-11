@@ -3,11 +3,11 @@
 // más cercano desde la bodega; y pantalla de fin (victoria o derrota). El texto sale de la misma detección que usa la
 // sim (pickInteractable y ladderInReachFromSea de interaction.ts): aquí no se repite ninguna geometría.
 // Lo puro (tonos, rumbo, eventos y textos) no toca el DOM y se prueba en Node; `PlayerHud` y `EndScreen` solo pintan.
-import type { GamePhase, GameState, HoleState, PlayerState, ShipPose } from '../../sim/core/state';
+import type { GamePhase, GameState, HoleState, InventoryState, PlayerState, ShipPose } from '../../sim/core/state';
 import type { DefeatReason } from '../../sim/core/events';
 import type { SimEvent } from '../../sim/simulation';
 import { floorLevelAt } from '../../sim/items/pickups';
-import { itemDef } from '../../sim/items/itemDefs';
+import { ITEM_IDS, itemDef, type ItemDefId } from '../../sim/items/itemDefs';
 import { handItem } from '../../sim/player/inventory';
 import { worldDirToShip, worldToShip } from '../../sim/player/boarding';
 import { ladderInReachFromSea, pickInteractable } from '../../sim/player/interaction';
@@ -199,6 +199,102 @@ export function endView(phase: GamePhase, st: GameState, events: HudEvents): End
   };
 }
 
+/** Una ranura de la barra de inventario: objeto (o null si está vacía), nombre, cantidad y si es la activa. */
+export interface InventorySlotView {
+  readonly index: number;
+  readonly defId: ItemDefId | null;
+  readonly label: string;
+  readonly count: number;
+  readonly selected: boolean;
+}
+
+/** Las ranuras 1–5 del inventario, con la activa marcada (PLAN.md §2.5, M7.5). */
+export function inventoryBarView(inv: InventoryState): InventorySlotView[] {
+  return inv.slots.map((item, index) => ({
+    index,
+    defId: item?.defId ?? null,
+    label: item ? itemDef(item.defId).label : '',
+    count: item?.count ?? 1,
+    selected: index === inv.selected,
+  }));
+}
+
+/** Color de cada icono: un tono propio por definición (reparto uniforme del círculo cromático). */
+function iconColor(defId: ItemDefId): string {
+  const hue = (ITEM_IDS.indexOf(defId) * 360) / ITEM_IDS.length;
+  return `hsl(${hue.toFixed(0)}, 60%, 58%)`;
+}
+
+/**
+ * Icono de un objeto dibujado con canvas 2D (M7.5): una forma por tipo y un color propio por definición. Sin imágenes:
+ * las ranuras se leen por forma y color, y el nombre va debajo.
+ */
+export function drawItemIcon(ctx: CanvasRenderingContext2D, defId: ItemDefId | null, size: number): void {
+  ctx.clearRect(0, 0, size, size);
+  if (defId === null) return;
+  const def = itemDef(defId);
+  const color = iconColor(defId);
+  const c = size / 2;
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, size / 12);
+  ctx.lineCap = 'round';
+  switch (def.type) {
+    case 'weapon': {
+      ctx.beginPath();
+      ctx.moveTo(c - size * 0.3, c + size * 0.3);
+      ctx.lineTo(c + size * 0.3, c - size * 0.3);
+      ctx.stroke();
+      break;
+    }
+    case 'instrument': {
+      ctx.beginPath();
+      ctx.arc(c, c, size * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'consumable': {
+      ctx.beginPath();
+      ctx.ellipse(c, c, size * 0.3, size * 0.2, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'upgrade': {
+      ctx.beginPath();
+      ctx.moveTo(c, c - size * 0.3);
+      ctx.lineTo(c + size * 0.3, c);
+      ctx.lineTo(c, c + size * 0.3);
+      ctx.lineTo(c - size * 0.3, c);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'cosmetic': {
+      ctx.beginPath();
+      ctx.arc(c, c + size * 0.1, size * 0.28, Math.PI, 0);
+      ctx.stroke();
+      break;
+    }
+    case 'currency': {
+      ctx.beginPath();
+      ctx.arc(c, c, size * 0.3, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    default: {
+      ctx.beginPath();
+      ctx.moveTo(c - size * 0.3, c - size * 0.25);
+      ctx.lineTo(c + size * 0.3, c - size * 0.25);
+      ctx.lineTo(c + size * 0.2, c + size * 0.3);
+      ctx.lineTo(c - size * 0.2, c + size * 0.3);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
 /** Color de la barra de agua por tono. */
 const TONE_COLOR: Record<WaterTone, string> = {
   calm: '#4fa3ff',
@@ -228,6 +324,9 @@ export class PlayerHud {
   private readonly leak: HTMLDivElement;
   private readonly arrow: HTMLDivElement;
   private readonly arrowGlyph: HTMLDivElement;
+  private readonly bar: HTMLDivElement;
+  private readonly barSlots: { box: HTMLDivElement; canvas: HTMLCanvasElement; name: HTMLDivElement; count: HTMLDivElement }[] = [];
+  private barKey = '';
   private readonly arrowText: HTMLDivElement;
   private shown: string | null | undefined = undefined;
   private active: boolean | undefined = undefined;
@@ -304,6 +403,48 @@ export class PlayerHud {
     this.arrow.appendChild(this.arrowGlyph);
     this.arrow.appendChild(this.arrowText);
     this.root.appendChild(this.arrow);
+
+    // Barra de 5 ranuras abajo al centro (M7.5): icono dibujado, nombre y cantidad; la activa, con borde.
+    this.bar = document.createElement('div');
+    this.bar.dataset.testid = 'hud-inventory';
+    this.bar.style.cssText =
+      'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);display:flex;gap:6px;pointer-events:none;user-select:none;';
+    for (let i = 0; i < TUNING.inventory.slotCount; i++) {
+      const box = document.createElement('div');
+      box.dataset.testid = `hud-slot-${i + 1}`;
+      box.style.cssText =
+        'width:84px;padding:4px;box-sizing:border-box;font:12px system-ui,sans-serif;color:#fff;text-align:center;' +
+        'background:rgba(0,0,0,0.45);border:2px solid rgba(255,255,255,0.2);border-radius:4px;position:relative;';
+      const canvas = document.createElement('canvas');
+      canvas.width = 48;
+      canvas.height = 48;
+      canvas.style.cssText = 'width:48px;height:48px;display:block;margin:0 auto;';
+      const name = document.createElement('div');
+      name.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;';
+      const count = document.createElement('div');
+      count.style.cssText = 'position:absolute;top:2px;left:5px;font-weight:bold;text-shadow:0 0 2px #000;';
+      count.textContent = String(i + 1);
+      box.append(count, canvas, name);
+      this.bar.appendChild(box);
+      this.barSlots.push({ box, canvas, name, count });
+    }
+    this.root.appendChild(this.bar);
+  }
+
+  /** Pinta la barra de ranuras. Solo redibuja si cambia algo (objeto, cantidad o ranura activa). */
+  updateInventory(slots: readonly InventorySlotView[]): void {
+    const key = slots.map((s) => `${s.defId ?? '-'}${s.count}${s.selected ? '*' : ''}`).join('|');
+    if (key === this.barKey) return;
+    this.barKey = key;
+    slots.forEach((s, i) => {
+      const el = this.barSlots[i];
+      if (!el) return;
+      el.box.style.borderColor = s.selected ? '#ffe14d' : 'rgba(255,255,255,0.2)';
+      el.name.textContent = s.label;
+      el.count.textContent = `${i + 1}${s.count > 1 ? ` ×${s.count}` : ''}`;
+      const ctx = el.canvas.getContext('2d');
+      if (ctx) drawItemIcon(ctx, s.defId, el.canvas.width);
+    });
   }
 
   /** Muestra u oculta todo el HUD (punto de mira, texto y panel). */

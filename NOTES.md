@@ -416,3 +416,25 @@ Tuning NO aplicado (para decidir): ninguno más. Candidatos si se quiere bajar l
 - Medido: remo a flote y = −0,0000 m con agua a 0 m; deriva 0,3000 m/s; remo lanzado llega a cubierta en 15 ticks, local (1,347; 3,000; 0,027); el barco se desplaza 0,568 m con oleaje de 1 y viento de 12 m/s, y el remo se mueve con él.
 - Defectos plantados: `driftMs` 0,3→0,6: falla la prueba de deriva (la prueba usa `DRIFT_SPEC_MS = 0,3`, no el valor de la sim, para no ser circular). Sin transferencia al barco: falla la prueba de lanzamiento.
 - Nado y escala (prueba existente de M4.5): nadada 9,60 m, subida 269 ticks, salto máximo en transferencias 0,1083 m, sin cambio.
+
+## M7.5: vistas de objetos y barra de inventario (solo cliente)
+
+- `src/client/render/views/itemViews.ts`: un modelo procedural por cada una de las 39 definiciones de `ITEM_IDS`, fusionado en UNA malla con colores de vértice. La geometría se cachea por definición y se comparte entre objetos: un objeto = una llamada de dibujo. Cofre con tapa articulada en su borde trasero (`chestView`, 2 mallas). `aimTarget` es la pregunta de "qué cogería E" con las mismas funciones de la sim (`pickWorldItem`, `pickWorldObject`, `aimedChest`); no cambia nada de la sim.
+- Resaltado: el material de la pieza apuntada pasa a uno con emisión amarilla (intensidad 1); al dejar de apuntar vuelve el material original. Se eligió brillo y no contorno: un contorno inflado (1,12 y luego 1,3) no se veía en los objetos pequeños a 6 m.
+- `src/client/ui/hud.ts`: barra de 5 ranuras abajo al centro (a 56 px del borde, para no tapar la línea de ayuda), con icono dibujado por canvas (forma según el tipo, tono propio por definición), nombre y cantidad. `inventoryBarView` es la parte pura.
+- `__game.spawnShowcase()`, `__game.highlightShowcase(i|null)` y `__game.giveItems(ids)` (solo DEV/VITE_TEST). La estantería está a 40 m de altura sobre (300, −300): a nivel del mar una isla de la semilla aleatoria la tapaba.
+- `scripts/capture.ts --milestone M7` → `captures/M7/showcase.png` (estantería con 40 piezas y la brea resaltada) y `captures/M7/inventory.png` (barra con remo, plátano, ron, tablas ×2 y brea).
+- `tests/unit/itemViews.test.ts`: 9 pruebas (modelos de todas las definiciones, centrados en el origen, una malla por objeto, tapa del cofre, estantería, resaltado y restauración de material, barra con 5 ranuras y nombres).
+
+Decisiones y desviaciones:
+- El icono de cada objeto no es una imagen del objeto: es una forma por tipo con su color. Dos consumibles del mismo tipo (plátano y ron) se distinguen solo por el tono. No se han dibujado siluetas por objeto.
+- El resaltado en la captura de la estantería se muestra en la brea, no en el remo, para que el brillo se vea sobre un fondo oscuro.
+- Los objetos del mundo, los cofres y los de cubierta ya se dibujan (antes no se dibujaban). Es necesario para que el resaltado tenga sentido; no es un cambio de la sim.
+- La semilla del mundo cambia en cada carga sin `?seed`, así que el fondo de la captura de la estantería varía (mar o isla). La estantería sí queda visible.
+- Defecto plantado: quitar el modelo de `banana` → fallan 4 pruebas (modelo, centrado, estantería). Restaurado.
+
+Medido:
+- Draw calls en el e2e (M5.5): salida al puerto 102, isla a 150 m 93, vista aérea 64 (límite 250). Todas con los objetos ya dibujados.
+- Gate: typecheck OK; purity OK (43 archivos); vitest 41 archivos, 391 pruebas; build OK; scene-audit 0 defectos (1,75 s); e2e 17/17 (3,4 min, una sola ejecución).
+- Tras el e2e se restauraron con `git checkout` 7 archivos de `captures/M2` y `captures/M6` (cambiados por la ejecución); `captures/M7` es nuevo y se conserva.
+- Sim sin cambios: `src/sim` no se ha tocado en M7.5.

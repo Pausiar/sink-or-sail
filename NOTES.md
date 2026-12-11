@@ -685,3 +685,49 @@ Restos (cambio visual, sin tocar sim ni tuning): los huesos de `spawnBones` se d
 
 No hecho: `snake-lunge-before.png` tiene poco contraste; el cráneo y la costilla no son todavía reconocibles como esqueleto
 completo; scene-audit no se extendió a enemigos.
+
+## M9.6 — Explorador con remo (bot), sin cumplir criterio
+
+Estado: NO cumple. Sailor idéntico (27/30, 19,78 min). Explorer: 9/30 victorias en el baseline; con el código final, 9/30.
+
+Cambios:
+- `src/sim/bots/sailorBot.ts`: `fight()` en el mundo: cura (plátano/ron en mano) si la vida baja de 40; ataca con el remo o
+  puños a menos de 2 m (un golpe cada 60 ticks); retrocede mirando al esqueleto si está en aviso a menos de 3 m (no
+  verificado: ver abajo). `phaseName()` para diagnóstico.
+- `scripts/sim-run.ts`: por partida, K.O.s (`kos`), golpes recibidos (`hits`) y fase final del bot (`botPhase`); el resumen
+  imprime K.O.s medios por partida.
+- `tests/unit/explorerCombat.test.ts`: un enemigo a 1,5 m recibe golpes del explorador (pasa). Defecto plantado
+  (`f.primary = false`): la prueba falla. Restaurado con md5.
+
+Medidas (30 semillas, `npm run sim -- --seeds 1-30`):
+- Explorer baseline (antes de M9.6): victorias 9/30 (30 %), tiempo medio 36,90 min.
+- Explorer con combate final: victorias 9/30 (30 %), K.O.s medios 0,13, golpes recibidos medios 2,00, tiempo medio 37,17 min.
+  Criterio: victorias ≥ 75 % (no), K.O.s 0,3–1,5 (no), tiempo 21–29 min (no).
+- Sailor: victorias 27/30 (90 %), tiempo medio 19,78 min (idéntico).
+
+Diagnóstico por semilla (fase final del bot, 40 min):
+- `sail` (semillas 2, 6, 13): el barco no fondea. No investigado a fondo en M9.6: es el fallo (b) de M7.6 (fondeo a barlovento).
+- `swimBack` / `swimIsland` (semillas 3, 5, 9): el nadador no llega a la escala o a la playa. Es el fallo (a) de M7.6.
+  Seed 3: el nadador va a 2,4 m/s hacia el casco, pierde velocidad hasta cero a unos 50 m del barco, en (-91, -971), con
+  el rumbo fijo y la tecla de avance mantenida (moveZ=1). La velocidad vertical es 0 aunque el agua está a -2,2 m de los
+  pies: el controlador lo trata como apoyado en el fondo de un talud submarino. Ese punto está a 5 m del borde de la isla
+  (-110,-919, r 54), y la altura del terreno sube a -0,2 m unos metros más allá.
+  Seed 3 también: la playa de desembarco (-52,-918): el nadador oscila alrededor de la playa durante miles de ticks.
+
+Intentos (sin éxito, revertidos):
+1. Esquivo de tierra al nadar (sondeo de 1,5–6 m, giros de 30°, umbral -1,0 y -1,9 m): no libera el atasco de seed 3 y
+   empeora la victoria (9 → 8 en la prueba con combate).
+2. Rodeo de 90° tras 120 ticks sin avanzar: no resuelve el atasco (el nadador sigue parado en el mismo punto).
+Ambos retirados del código para no dejar código muerto.
+
+Posible bug de juego (reportar, no esconder en el bot): un nadador no sale de un talud submarino de la isla de la semilla 3
+(velocidad 0 con el avance mantenido, pies a -2,2 m). Un jugador humano podría saltar o girar; el bot no. Falta comprobar
+en una prueba de nado con el jugador humano simulado (teclas sostenidas) en ese punto.
+
+Unidad sin resolver: en la preparación de tests (jugador colocado en la playa o en el centro de la isla, sin barco ni
+clima), el jugador no se desplaza con `moveZ` aunque la velocidad vertical sea casi cero. Los tests de abordaje
+(`tests/unit/boarding.test.ts`) sí pasan. La prueba de retirada ante el aviso del esqueleto se quitó por esto y no tiene
+cobertura. Falta averiguar qué condición de la preparación bloquea el andar (posible: `TUNING.ship` o `setWeather`).
+
+No hecho: (1) fallo (b) de fondeo; (2) fallo (a) de nado de vuelta; (3) prueba de retirada; (4) ajuste de números §2.6 (no se
+tocó tuning). Criterio sin cumplir: victorias ≥ 75 %, K.O.s 0,3–1,5, tiempo 21–29 min.

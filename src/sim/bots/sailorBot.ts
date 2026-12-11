@@ -8,6 +8,8 @@ import { clamp, wrapAngle } from '../../shared/math';
 import type { PlayerId } from '../../shared/types';
 import type { SimulationState } from '../simulation';
 import type { HoleState, PlayerState, WorldObjectState, ChestState, ShipPose } from '../core/state';
+import type { Enemy as EnemyState } from '../enemies/enemyCommon';
+import { canSwing } from '../combat/melee';
 import type { Vec3 } from '../physics/buoyancy';
 import { DECK_LAYOUT } from '../physics/deckWorld';
 import { DECK_INTERACTABLES, pickInteractable, raySphereT } from '../player/interaction';
@@ -185,6 +187,11 @@ const STAND_X_MAX = HOLD_HALF_W - P.capsuleRadiusM - B.standMarginM;
 const STAND_Z_MIN = -HOLD_HALF_LEN + P.capsuleRadiusM + B.standMarginM;
 /** Ticks sin avanzar (o mirando sin efecto) antes de dar un objetivo por inalcanzable. */
 const STUCK_TICKS = B.stuckS * TICK_HZ;
+/** Combate del explorador (M9.6): alcance de golpe (m), radio de retirada ante el aviso del esqueleto (m), periodo de golpe (ticks) y umbral de curación (vida). */
+const FOE_REACH_M = 2;
+const WINDUP_RETREAT_M = 3;
+const SWING_PERIOD_TICKS = 60;
+const HEAL_BELOW_HP = 40;
 /** Punto de llenado del cubo: centro de la bodega. */
 const FILL_SPOT: Pt = { x: 0, z: 0 };
 
@@ -368,6 +375,8 @@ export class SailorBot {
   private wKey = '';
   private wBest = Infinity;
   private wStuck = 0;
+  /** Combate del explorador (M9.6): ticks hasta el siguiente golpe. */
+  private swingCd = 0;
   private swimIdx = 0;
   private climbTicks = 0;
   private lootTarget: { kind: 'obj' | 'chest'; id: number } | null = null;
@@ -414,6 +423,11 @@ export class SailorBot {
   }
 
   /** Diagnóstico del explorador: visitas completas, objetos y cofres que ha recogido o abierto. */
+  /** Fase actual del explorador (diagnóstico, M9.6). En modo sailor no hay fases de explorador. */
+  phaseName(): string {
+    return this.mode === 'explorer' ? this.phase : 'sailor';
+  }
+
   explorerStats(): { visits: number; taken: number } {
     return { visits: this.visitsDone, taken: this.lootTaken };
   }
@@ -1042,9 +1056,51 @@ export class SailorBot {
   }
 
   /** Fase del explorador fuera del barco: nadar al desembarco, recoger en la isla y volver a la escala. */
+  /**
+   * Combate fuera del barco (M9.6): cura con lo que lleva en la mano si la vida está baja; ataca con el remo (o puños) a
+   * menos de FOE_REACH_M; retrocede mirando al esqueleto mientras avisa un golpe (windup) a menos de WINDUP_RETREAT_M.
+   * true si ha tomado la entrada del tick (no hay que seguir con la ruta).
+   */
+  private fight(s: SimulationState, p: PlayerState, f: PlayerInputFrame): boolean {
+    const hand = handItem(p.inventory);
+    if (p.health < HEAL_BELOW_HP && (hand?.defId === 'banana' || hand?.defId === 'rum')) {
+      f.consume = !p.consumeHeld;
+    }
+    this.swingCd = Math.max(0, this.swingCd - 1);
+    const me: Pt = { x: p.worldPos.x, z: p.worldPos.z };
+    let foe: EnemyState | null = null;
+    let best = Infinity;
+    for (const e of s.enemies) {
+      if (e.phase === 'dead' || e.phase === 'hidden') continue;
+      const d = dist2(me, { x: e.pos.x, z: e.pos.z });
+      if (d < best) {
+        best = d;
+        foe = e;
+      }
+    }
+    if (!foe || Math.sqrt(best) > (foe.kind === 'skeleton' ? WINDUP_RETREAT_M : FOE_REACH_M)) return false;
+    const dd = Math.sqrt(best);
+    const aligned = this.aimWorld(p, { x: foe.pos.x, y: foe.pos.y + 0.9, z: foe.pos.z }, f);
+    if (foe.kind === 'skeleton' && foe.phase === 'windup' && dd < WINDUP_RETREAT_M) {
+      f.moveZ = -1;
+      return true;
+    }
+    if (dd > FOE_REACH_M) {
+      // Esqueleto dentro del radio de retirada pero sin aviso: se mantiene a distancia de golpe.
+      return true;
+    }
+    if (aligned && this.swingCd === 0 && canSwing(p)) {
+      // Una pulsación cada SWING_PERIOD_TICKS: siempre es flanco para el sistema de golpes.
+      f.primary = true;
+      this.swingCd = SWING_PERIOD_TICKS;
+    }
+    return true;
+  }
+
   private exploreWorld(s: SimulationState, p: PlayerState, f: PlayerInputFrame): void {
     const v = this.visits[this.visitIdx];
     if (!v) return;
+    if (this.fight(s, p, f)) return;
     if (this.phase !== 'swimIsland' && this.phase !== 'loot' && this.phase !== 'swimBack') this.phase = 'swimIsland';
     if (this.phase === 'swimIsland') {
       const r = this.walkWorld(p, v.landing, B.landTolM, f);

@@ -99,6 +99,11 @@ interface SailorResult {
   /** Explorador: visitas completas e islas-objetos recogidos o cofres abiertos (0 en modo sailor). */
   visits: number;
   taken: number;
+  /** K.O.s del jugador del bot y golpes recibidos (M9.6). */
+  kos: number;
+  hits: number;
+  /** Fase final del bot (diagnóstico por semilla, M9.6). */
+  botPhase: string;
 }
 
 /** Partida completa con el bot de navegación para una semilla. Sin jugadores humanos. */
@@ -122,11 +127,15 @@ async function runSailor(seed: number, mode: BotMode): Promise<SailorResult> {
   const maxTicks = Math.round(TUNING.sailorBot.maxRunMin * 60 * TICK_HZ);
   let holes = 0;
   let maxFlood = 0;
+  let kos = 0;
+  let hits = 0;
   for (let i = 0; i < maxTicks; i++) {
     inputs.set(0, bot.frame(sim.getState()));
     sim.step(inputs);
     for (const e of sim.drainEvents()) {
       if (e.type === 'HoleOpened') holes += 1;
+      if (e.type === 'PlayerKo') kos += 1;
+      if (e.type === 'PlayerHit') hits += 1;
     }
     const st = sim.getState();
     if (st.hull.floodL > maxFlood) maxFlood = st.hull.floodL;
@@ -150,6 +159,9 @@ async function runSailor(seed: number, mode: BotMode): Promise<SailorResult> {
     defeat: st.phase === 'lost' ? (st.hull.floodL >= TUNING.flood.sinkL ? 'sinking' : 'structure') : null,
     visits: stats.visits,
     taken: stats.taken,
+    kos,
+    hits,
+    botPhase: bot.phaseName(),
   };
 }
 
@@ -163,11 +175,13 @@ function summarize(results: SailorResult[], wallTotalS: number, mode: BotMode): 
   const simMin = times.reduce((a, b) => a + b, 0);
   const planks = results.map((r) => r.planksLeft).sort((a, b) => a - b);
   const sinkings = results.filter((r) => r.defeat === 'sinking').length;
+  const kosMean = results.reduce((a, r) => a + r.kos, 0) / n;
   const structure = results.filter((r) => r.defeat === 'structure').length;
   const lines = [
     `RESUMEN bot=${mode} partidas=${n} victorias=${wins} (${((100 * wins) / n).toFixed(1)} %) hundimientos=${sinkings} casco=${structure}`,
     `  tiempo sim: medio ${meanTime.toFixed(2)} min, máximo ${maxTime.toFixed(2)} min, mínimo ${Math.min(...times).toFixed(2)} min`,
     `  partidas > 26 min: ${results.filter((r) => r.timeMin > 26).length}`,
+    `  K.O.s por partida: media ${kosMean.toFixed(2)}; golpes recibidos: media ${(results.reduce((a, r) => a + r.hits, 0) / n).toFixed(2)}`,
     `  tablas sobrantes al terminar: mín ${planks[0]}, mediana ${planks[Math.floor(n / 2)]}, máx ${planks[n - 1]}, media ${(planks.reduce((a, b) => a + b, 0) / n).toFixed(2)}`,
     `  visitas completas: media ${(results.reduce((a, r) => a + r.visits, 0) / n).toFixed(2)}; objetos y cofres: media ${(results.reduce((a, r) => a + r.taken, 0) / n).toFixed(2)}`,
     `  ejecución: ${wallTotalS.toFixed(1)} s de pared, ${(wallTotalS / n).toFixed(2)} s por partida, ${(n / wallTotalS).toFixed(3)} partidas/s, ${(simMin / wallTotalS).toFixed(1)} min de sim por s de pared`,

@@ -267,7 +267,8 @@ type ExPhase = 'sail' | 'capstanDrop' | 'toRail' | 'jump' | 'swimIsland' | 'loot
 interface Visit {
   readonly island: IslandSpec;
   readonly landing: Pt;
-  readonly anchor: Pt;
+  /** Fondeo actual: se replanea mientras el barco navega (viento y posición cambian). */
+  anchor: Pt;
 }
 
 /** Distancia de `p` al segmento a→b (horizontal), su punto más cercano y la fracción del segmento. */
@@ -1124,6 +1125,7 @@ export class SailorBot {
     }
     const ladderZ = SHIP_SHAPE.boardingLadder.zM;
     const out = ladderZ - P.ladderOutsetM;
+    // Se sale por el costado en que está el nadador y se rodea la popa (cruzar el casco de frente lo bloquea, M7.6).
     const wps = [
       shipToWorld(s.ship, { x: 2.6, y: 0, z: out }),
       shipToWorld(s.ship, { x: 0, y: 0, z: out }),

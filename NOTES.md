@@ -440,37 +440,56 @@ Medido:
 - Sim sin cambios: `src/sim` no se ha tocado en M7.5.
 
 
+
 ## M7.6 — Bot explorador con paradas (criterio NO cumplido)
 
-Estado: el explorador completa visitas (fondeo, cubierta, salto, nado, recogida, regreso, levado) pero no de forma
-fiable. Ganadas 9/30, tiempo medio 36.90 min: fuera del criterio 20–28 min. No se han relajado umbrales.
+Estado: el explorador completa visitas completas (fondeo, cubierta, salto, nado, recogida, regreso y levado) en
+algunas semillas, pero no de forma fiable. Ganadas 9/30; tiempo medio 36.90 min, fuera del criterio 20–28 min. No se
+han relajado umbrales. El modo sailor no cambia (27/30, 19.78 min).
 
-Implementado:
-- `sailorBot.ts`: modo `explorer`; planificación de 2 islas cercanas a la ruta con el viento del primer tick; fondeo en
-  corona con tramo libre y barlovento filtrado (`anchorUpwindDeg`); arriado de vela cerca del fondeo (`anchorSlowM`);
-  fases de cubierta y de mundo.
-- Cambios en código compartido (`setRoute`, `walkTo`), que solo afectan a cubierta-a-cubierta cuando el tramo cruza el
-  ramal: rodeo por el costado (`crossesRamp`, `around`); la clave de `walkTo` incluye si el jugador está en bodega
-  (`inHold`), para recalcular la ruta al cambiar de nivel. Salto desde la regala al pasar de 1,2 m del eje
-  (`jumpFromX`, antes 1,7 m, que no llegaba a saltar).
-- `tuning.ts`: explorerIslands 2, lootRadiusM 40, anchorOffsetM 30, anchorClearM 20, anchorUpwindDeg 70,
-  anchorArriveM 25 (antes 15), anchorSlowM 60, anchorSpeedMs 3 (antes 2), landTolM 3, lootReachM 1.2, jumpMaxS 4,
-  jumpFromX 1,2. `chestHoldS` no se usa.
-- `scripts/sim-run.ts`: `--bot sailor|explorer`; resumen con visitas y objetos.
+Implementado (código final):
+- `sailorBot.ts`: modo `explorer`. Planifica 2 islas cercanas a la ruta con el viento del primer tick; fondeo en corona
+  con tramo libre y barlovento filtrado (`anchorUpwindDeg`); arría la vela a `anchorSlowM` (60 m); fondea con
+  `anchorSpeedMs` 3 m/s y `anchorArriveM` 25 m; fases de cubierta y de mundo (nado, recogida ≤40 m, regreso, levado).
+- Código compartido, solo con efecto en cubierta cuando el tramo cruza el ramal: `crossesRamp` y `around` rodean la
+  rampa por el costado; desde la rampa se sale por la cabeza de la escalera (`STAIR_TOP`). `walkTo` incluye en su clave
+  si el jugador está en bodega (`inHold`) para recalcular la ruta al cambiar de nivel.
+- Salto desde la regala: `jumpFromX` 1,2 m (antes 1,7 m, con el que no se llegaba a saltar).
+- `tuning.ts` (bloque `sailorBot`): explorerIslands 2, lootRadiusM 40, anchorOffsetM 30, anchorClearM 20,
+  anchorUpwindDeg 70, anchorArriveM 25, anchorSlowM 60, anchorSpeedMs 3, landTolM 3, lootReachM 1.2, jumpMaxS 4,
+  jumpFromX 1,2.
+- `scripts/sim-run.ts`: `--bot sailor|explorer`; resumen con visitas y objetos recogidos.
+- `tests/unit/explorerBot.test.ts`: planificación de 2 islas en orden con fondeo fuera de cada isla; en seed 1 el bot
+  completa al menos una visita, recoge al menos un objeto y vuelve a navegar.
 
-Medido (30 semillas, `npm run sim -- --seeds 1-30`):
-- sailor (regresión): 27/30, medio 19.78 min, mín 12.13, máx 40.00, 1 hundimiento; tablas sobrantes mín 2, mediana 6,
+Medido (30 semillas):
+- sailor (regresión): 27/30, medio 19.78 min, mín 12.13, máx 40.00, 1 hundimiento. Tablas sobrantes mín 2, mediana 6,
   máx 6, media 5.40. Idéntico a la línea base.
-- explorer: 9/30 victorias (30 %); medio 36.90 min, mín 20.50, máx 40.00; 28 partidas > 26 min; hundimientos 0;
-  visitas completas media 0.77 (de 2); objetos y cofres recogidos media 0.30; tablas sobrantes mín 3, mediana 6,
+- explorer: 9/30 victorias; medio 36.90 min, mín 20.50, máx 40.00; 28 partidas > 26 min; hundimientos causados por el
+  bot 0. Visitas completas media 0.77 (de 2); objetos y cofres recogidos media 0.30. Tablas sobrantes mín 3, mediana 6,
   máx 8, media 5.67.
-- Gates: typecheck OK; purity OK; vitest 41 archivos, 391 pruebas OK; build OK; scene-audit exit 0 (1,62 s).
+- Tabla por semilla (diagnóstico de fases, código final): 9 victorias (semillas 1, 4, 8, 11, 12, 16, 20, 26, 29).
+  Causas de las 21 no ganadas:
+  - `swimBack` sin llegar a la escalera de popa: 11 semillas (3, 5, 9, 10, 14, 18, 19, 21, 24, 27, 28). El nado de vuelta
+    se queda pegado al casco o a la costa de la isla: el fondeo queda a ~5 m de la orilla (seed 16: isla a 1,6 m del
+    nadador), y el movimiento a nado baja a ~0,1 m/s junto al casco. Probado sin efecto: otro lado del barco, rodeo a
+    3–6 m y 4 m a popa, y elección del lado por holgura. Sin resolver.
+  - Sin visitas completas y el barco sigue navegando hasta el final: 7 semillas (2, 6, 7, 13, 15, 25, 30), y 3 con
+    una o dos visitas y el resto de partida navegando (17, 22, 23). La navegación a fondeos a barlovento sigue fallando.
+- Tiempo por fase (seed 1, 29,7 min): navegación 25,8 min; cabrestante 0,1; salto ~0; nado a la isla 1,7; recogida
+  0,5; nado de vuelta 1,3; levado 0,2. Las visitas en sí tardan ~2 min cada una; el tiempo lo consume la navegación, no
+  la mecánica del desembarco.
 
-Causas del resto del tiempo (no resueltas):
-1. Muchas partidas no completan la segunda visita: el barco llega a la zona de fondeo con viento cambiante (135°–177°)
-   y el fondeo tarda o se hace lejos; la navegación de tramos cortos a barlovento sigue siendo débil.
-2. Tras cada visita el jugador queda en la rampa al volver al timón y la ruta tarda en salir (se resolvió el caso de
-   seed 1 con el rodeo, no en todas las semillas).
+Probado y descartado (medido en 30 semillas):
+- Replanear el fondeo cada 10 s con el viento actual (`anchorRefreshS` 10): 4/30. Descartado y retirado.
+- Subir `anchorSlowM` a 150 m: 1/30, junto con lo anterior. Se revirtió a 60 m.
+- Proa al viento durante el fondeo y freno de helm hasta velocidad < 0,3 m/s antes de soltar el timón: 1/30. Descartado y retirado.
+- Cambio de rodeo de popa en el nado de vuelta: sin efecto (1/30 también). Revertido a los dos waypoints originales.
 
-Pendiente: pruebas unitarias del explorador (no escritas), defecto sembrado (bot que no recoge) y su detección, y la
-mejora de la navegación a fondeos a barlovento para acercarse al criterio.
+Defecto plantado (bot que no recoge nada en `loot()`): `explorerBot.test.ts` falla (`expected 0 to be >= 1`); revertido
+(md5 del fichero final sin marcador).
+
+Gates (código final): typecheck OK; purity OK; vitest 42 archivos, 393 pruebas OK; build OK; scene-audit exit 0.
+
+Pendiente: el nado de vuelta pegado a la costa o al casco (11 semillas) y la navegación a fondeos a barlovento (7
+semillas sin visitas). Hasta resolverlo no se cumple el criterio 20–28 min.

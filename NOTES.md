@@ -529,3 +529,48 @@ Hallazgo: `applyDamage` daba NaN con vida infinita (Infinity − Infinity); se c
 
 Gates: typecheck OK; purity OK (48 archivos); vitest 44 archivos, 420 pruebas OK; build OK; scene-audit exit 0.
 No hay commit ni push.
+
+## M8.4 Cliente: animación del golpe, FX de impacto y sacudida
+
+Qué hay:
+- `playerHandsView.ts`: `swingBlend(timing, k)` da la posición del brazo derecho en −1 (armado) … +1 (impacto): ease-in
+  en windup, ease-out rápido en active (de −1 a +1 en 7 ticks) y retorno sinusal lento en recover. Usa `swingTiming` y
+  las fases de `melee.ts`. Arma en la mano derecha: caja alargada (0,6 × alcance) sin modelo propio.
+- `fx/hitFx.ts`: `SwingTracker` (el swing del cliente, mismo tick de inicio y misma regla `canSwing` que la sim) y
+  `HitFx`: pausa visual de 60 ms (congela la pose de las manos y las partículas; la sim no se toca), trauma +0,25 por
+  golpe, 8 partículas de un pool fijo de 48 (un `THREE.Points`, un draw call) y texto "¡CLONK!" en el 20 % de los golpes
+  (hash del `seq` del evento, sin azar). Fallo: traspié de 0,35 s con la cámara inclinada 4°.
+- `camera.ts`: `TraumaShake` (trauma² por oscilación del reloj de render, decae 1,5/s) y `CameraRig.applyFirstPerson`
+  acepta ángulos extra (sacudida y traspié).
+- `main.ts`: los efectos se disparan en `stepOnce`, en el mismo paso que `drainEvents` (`hitFx.onStep` con los eventos
+  de ese paso). La pausa visual y los tiempos de render no tocan la sim.
+- `views/dummyView.ts`: poste y saco en la posición de `dummyCenter` (la sim ya tenía el saco; faltaba verlo).
+- Sim: solo `canSwing` exportada de `melee.ts` (sin cambio de comportamiento).
+- Tuning: bloque `combat` ampliado (hitstopS, traumaPerHit, traumaDecayPerS, fxParticlesPerHit, fxPoolSize,
+  fxParticleLifeS, comicChance, comicTextS, missStumbleS, missTiltDeg).
+- Hooks (DEV/VITE_TEST): `primary(on)` pulsa el botón primario como clic izquierdo; `fx()` da contadores y registro
+  `{kind, tick, seq, comic}` de los efectos disparados.
+
+Desviaciones:
+- El fallo no sale de la sim (no hay evento de fin de swing): el cliente lo deduce con `SwingTracker`, que replica
+  `canSwing` y `swingTiming`. Si la sim rechazara un swing que el cliente acepta, el fallo no sería fiel; en este código
+  ambas reglas son la misma función.
+- `MeleeHit` no lleva id de jugador: con un solo jugador local, todo golpe se atribuye al swing local.
+- Sin modelo de arma ni de saco: caja para el arma, poste y cilindro para el saco.
+- Pruebas: el clic izquierdo real no llega en headless (no hay bloqueo de puntero); el e2e usa el hook `primary()`.
+- La pausa visual congela la pose y las partículas, no el decaimiento de la sacudida (que va con el reloj de render).
+
+Test: `tests/e2e/combat.spec.ts` (un paso cada vez: por paso, golpes de `events()` = efectos de `fx()`, y el tick del
+efecto es el tick de sim del paso). `tests/unit/hitFx.test.ts` (9 pruebas: animación, seguimiento, texto cómico,
+trauma, traspié).
+
+Defecto plantado: el FX de golpe retrasado un paso de sim (en `main.ts`, cola de eventos). `combat.spec.ts` falla: en el
+paso del golpe hay 1 golpe y 0 efectos (`expected 1, received 0` en la comparación por paso). Revertido (md5 del
+`main.ts` original verificado).
+
+Captura: `npm run capture -- --milestone M8` → `captures/M8/swing-windup.png` (brazo armado, remo atrás),
+`swing-impact.png` (impacto: el remo llega adelante y el saco se ve a 2,0 m) y `swing-recover.png`. Draw calls de la
+vista de primera persona: 37. No hay captura de vista aérea del golpe.
+
+Gates: typecheck OK; purity OK (48 archivos); vitest 45 archivos, 429 pruebas OK; build OK; scene-audit exit 0 (0
+defectos); e2e completo 18/18 (secuencial). Después `git checkout captures/M2 captures/M6`. No hay commit ni push.

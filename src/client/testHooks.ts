@@ -4,6 +4,7 @@ import type { LookName } from '../shared/lookPresets';
 import type { CameraPresetName } from './render/camera';
 import type { Ocean, OceanParams } from './render/ocean';
 import type { SkyDome } from './render/sky';
+import type { FxRecord } from './render/fx/hitFx';
 
 /** Tiempos medidos por el cliente (ms). */
 export interface PerfSample {
@@ -82,6 +83,10 @@ export interface GameHooks {
   highlightShowcase(index: number | null): void;
   /** Pone objetos en las ranuras del jugador local (solo pruebas, M7.5): sin tope de cantidad, para capturas del inventario. */
   giveItems(defIds: readonly string[]): void;
+  /** Pulsa o suelta el botón primario (golpe) del jugador local, como un clic izquierdo (solo pruebas). */
+  primary(on: boolean): void;
+  /** Efectos de golpe disparados (M8.4): contadores y registro por tick de sim. */
+  fx(): { readonly hits: number; readonly misses: number; readonly log: readonly FxRecord[] };
 }
 
 declare global {

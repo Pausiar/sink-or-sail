@@ -644,5 +644,18 @@ export const TUNING = {
     debrisPerHit: { min: 2, max: 4 },
     /** Velocidad de salida de un resto (m/s, aleatoria en [0, debrisSpeedMs]). */
     debrisSpeedMs: 3,
+    /** Efectos de golpe (M8.4, solo vista): pausa visual (s), trauma por golpe, decaimiento (1/s), partículas por
+     * golpe, tamaño del pool, vida de cada partícula (s), probabilidad del texto cómico y su duración (s). */
+    hitstopS: 0.06,
+    traumaPerHit: 0.25,
+    traumaDecayPerS: 1.5,
+    fxParticlesPerHit: 8,
+    fxPoolSize: 48,
+    fxParticleLifeS: 0.4,
+    comicChance: 0.2,
+    comicTextS: 0.6,
+    /** Fallo del golpe: traspié (s) e inclinación de la cámara (grados). */
+    missStumbleS: 0.35,
+    missTiltDeg: 4,
   },
 } as const;

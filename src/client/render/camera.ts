@@ -205,6 +205,41 @@ export function firstPersonPose(
   out.quaternion.copy(rolledShip).multiply(viewQ);
 }
 
+/** Ángulos máximos de la sacudida por trauma (rad) con trauma 1: cabeceo, guiñada y balanceo. */
+export const SHAKE_MAX_RAD = { pitch: 0.03, yaw: 0.03, roll: 0.05 } as const;
+
+/**
+ * Sacudida por trauma (M8.4, solo vista): cada golpe suma trauma y el trauma decae con el tiempo real de render.
+ * El desplazamiento es trauma² por una oscilación determinista del reloj de render (nada de azar).
+ */
+export class TraumaShake {
+  private trauma = 0;
+
+  /** Suma trauma (0..1, acotado). */
+  add(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  /** Decae el trauma `dtS` segundos (TUNING.combat.traumaDecayPerS). */
+  update(dtS: number): void {
+    this.trauma = Math.max(0, this.trauma - TUNING.combat.traumaDecayPerS * dtS);
+  }
+
+  get level(): number {
+    return this.trauma;
+  }
+
+  /** Ángulos de la sacudida (rad) en el reloj de render `timeS`. */
+  offsets(timeS: number): { pitch: number; yaw: number; roll: number } {
+    const k = this.trauma * this.trauma;
+    return {
+      pitch: k * SHAKE_MAX_RAD.pitch * Math.sin(timeS * 47.1),
+      yaw: k * SHAKE_MAX_RAD.yaw * Math.sin(timeS * 39.3 + 1.7),
+      roll: k * SHAKE_MAX_RAD.roll * Math.sin(timeS * 31.7 + 0.4),
+    };
+  }
+}
+
 /** Controla la PerspectiveCamera: primera persona, modo debugFly, presets y mirada con ratón. */
 export class CameraRig {
   private mode: CameraMode = 'game';
@@ -243,10 +278,16 @@ export class CameraRig {
   }
 
   /** Aplica la pose de primera persona del frame. No hace nada en debugFly ni con un preset fijado. */
-  applyFirstPerson(position: Vector3, quaternion: Quaternion): void {
+  applyFirstPerson(position: Vector3, quaternion: Quaternion, extra?: { pitch: number; yaw: number; roll: number }): void {
     if (this.mode !== 'game' || this.pinned) return;
     this.camera.position.copy(position);
-    this.camera.quaternion.copy(quaternion);
+    if (extra) {
+      // Sacudida y traspié (M8.4): giros pequeños en el marco de la cámara, después de la pose de primera persona.
+      const e = new Euler(extra.pitch, extra.yaw, extra.roll, 'YXZ');
+      this.camera.quaternion.copy(quaternion).multiply(new Quaternion().setFromEuler(e));
+    } else {
+      this.camera.quaternion.copy(quaternion);
+    }
   }
 
   /** Coloca la cámara en un preset nombrado y la orienta hacia su punto de mira. Fija la cámara (no sigue al jugador). */

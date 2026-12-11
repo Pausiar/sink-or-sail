@@ -10,6 +10,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { SHIP_SHAPE } from '../../../sim/ship/shipShape';
 import { TUNING } from '../../../shared/tuning';
 import { headBobOffsetM } from '../camera';
+import type { SwingTiming } from '../../../sim/combat/weapons';
 
 /** Constantes de aspecto de las manos (m, rad, Hz). Son de render; el diseño de los puestos vive en SHIP_SHAPE. */
 export const HANDS_LOOK = {
@@ -48,6 +49,33 @@ export interface HandsFrame {
   readonly renderTimeS: number;
   /** Ángulo de la rueda (rad) del último tick. Solo se usa en modo 'helm'. */
   readonly rudderAngleRad: number;
+  /** Golpe en curso (M8.4): ticks ya dados y tiempos del swing. Solo se anima a pie. null = sin golpe. */
+  readonly swing?: { readonly k: number; readonly timing: SwingTiming } | null;
+  /** Largo (m) del arma en la mano derecha; 0 = con las manos vacías (puños). */
+  readonly weaponLengthM?: number;
+}
+
+/**
+ * Posición del golpe en el brazo derecho, en −1 (brazo atrás, armado) … +1 (golpe adelante). Windup: ease-in hacia atrás;
+ * active: rápido hacia adelante (ease-out) y termina en +1 con el impacto; recover: retorno lento (ease-in-out sinusal).
+ * Usa las fases y los ticks de swingTiming (melee.ts).
+ */
+export function swingBlend(t: SwingTiming, k: number): number {
+  if (k < 0) return 0;
+  if (k < t.windupTicks) {
+    const p = k / Math.max(1, t.windupTicks);
+    return -(p * p);
+  }
+  const activeEnd = t.windupTicks + t.activeTicks;
+  if (k < activeEnd) {
+    const p = Math.min(1, (k - t.windupTicks) / Math.max(1, t.activeTicks - 1));
+    return -1 + 2 * (1 - (1 - p) ** 3);
+  }
+  if (k < t.totalTicks) {
+    const p = (k - activeEnd) / Math.max(1, t.recoverTicks);
+    return 1 - (1 - Math.cos(Math.PI * p)) / 2;
+  }
+  return 0;
 }
 
 /** Vector en coordenadas de cámara. */
@@ -118,12 +146,18 @@ export class PlayerHandsView {
   private readonly material: THREE.MeshStandardMaterial;
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
+  /** Arma en la mano derecha (M8.4): una caja alargada, sin modelo propio todavía. */
+  private readonly weapon: THREE.Mesh;
+  private readonly weaponMaterial: THREE.MeshStandardMaterial;
 
   constructor() {
     this.material = new THREE.MeshStandardMaterial({ color: 0xd9a77e, roughness: 0.7, metalness: 0 });
     this.right = new Arm(this.material);
     this.left = new Arm(this.material);
-    this.root.add(this.right.hand, this.right.forearm, this.left.hand, this.left.forearm);
+    this.weaponMaterial = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8, metalness: 0 });
+    this.weapon = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1, 0.05), this.weaponMaterial);
+    this.weapon.visible = false;
+    this.root.add(this.right.hand, this.right.forearm, this.left.hand, this.left.forearm, this.weapon);
     this.scene.add(this.root);
     // Luces propias: la escena de manos no ve las del mundo.
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 1.6);
@@ -140,25 +174,44 @@ export class PlayerHandsView {
     // Las manos viven en coordenadas de cámara: el grupo raíz toma la pose de la cámara de este frame.
     this.root.position.copy(camera.position);
     this.root.quaternion.copy(camera.quaternion);
+    this.weapon.visible = false;
     if (frame.mode === 'helm') this.placeHelm(frame.rudderAngleRad, camera, ship);
     else if (frame.mode === 'swim') this.placeSwim(frame.renderTimeS);
-    else this.placeIdle(frame.walkedM);
+    else this.placeIdle(frame.walkedM, frame.swing ?? null, frame.weaponLengthM ?? 0);
   }
 
-  private placeIdle(walkedM: number): void {
+  private placeIdle(walkedM: number, swing: { k: number; timing: SwingTiming } | null, weaponLengthM: number): void {
     const w = HANDS_LOOK.idleWrist;
     const e = HANDS_LOOK.idleElbowOffset;
     // Balanceo a pie: vaivén lateral de la zancada y un retraso frente al balanceo de cabeza (las manos van a la zaga).
     const sway = walkSwayOffsetM(walkedM);
     const lag = -headBobOffsetM(walkedM) * HANDS_LOOK.walkLagFraction;
+    // Golpe (M8.4): solo el brazo derecho; delante es −z, arriba +y.
+    const v = swing ? swingBlend(swing.timing, swing.k) : 0;
     for (const [arm, s] of [
       [this.right, 1],
       [this.left, -1],
     ] as const) {
-      const wrist = { x: s * w.x + sway, y: w.y + lag, z: w.z };
+      const strike = s === 1 ? v : 0;
+      const wrist = {
+        x: s * w.x + sway - 0.04 * strike,
+        y: w.y + lag - 0.1 * strike,
+        z: w.z - 0.18 * strike,
+      };
       const elbow = { x: wrist.x + s * e.x, y: wrist.y + e.y, z: wrist.z + e.z };
       arm.place(wrist, elbow);
+      if (s === 1 && weaponLengthM > 0) this.placeWeapon(wrist, elbow, weaponLengthM);
     }
+  }
+
+  /** Arma en la mano derecha: sale de la muñeca en la dirección del antebrazo. */
+  private placeWeapon(wrist: CamVec, elbow: CamVec, lengthM: number): void {
+    const dir = new THREE.Vector3(wrist.x - elbow.x, wrist.y - elbow.y, wrist.z - elbow.z).normalize();
+    const center = new THREE.Vector3(wrist.x, wrist.y, wrist.z).addScaledVector(dir, lengthM / 2 - 0.02);
+    this.weapon.position.copy(center);
+    this.weapon.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    this.weapon.scale.set(1, lengthM, 1);
+    this.weapon.visible = true;
   }
 
   private placeSwim(renderTimeS: number): void {
@@ -195,6 +248,8 @@ export class PlayerHandsView {
     this.right.dispose();
     this.left.dispose();
     this.material.dispose();
+    this.weapon.geometry.dispose();
+    this.weaponMaterial.dispose();
   }
 }
 

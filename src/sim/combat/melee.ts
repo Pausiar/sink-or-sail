@@ -65,7 +65,7 @@ function aimOf(p: PlayerState): { eye: Vec3; dir: Vec3; yaw: number; pitch: numb
 }
 
 /** Puede empezar un golpe: a pie y libre (sin puesto, sin subir por la escala, sin trabajo en curso). */
-function canSwing(p: PlayerState): boolean {
+export function canSwing(p: PlayerState): boolean {
   return p.station === null && p.climb === null && p.work === null && (p.frame === 'deck' || p.frame === 'world');
 }
 

@@ -7,6 +7,7 @@
  * captures/M3/{beam-reach,head-to-wind,reefed,deck}.png. `--milestone M5` (M5.4) usa la semilla 1:
  * captures/M5/{start,island-medium,port,aerial,rock-near}.png. `--milestone M6` (M6.6) usa la semilla 1 y los hooks de
  * prueba para abrir agujeros y fijar el agua: captures/M6/{hole-outside,hole-inside,flood-40,patched}.png.
+ * `--milestone M8` (M8.4): captures/M8/swing-{windup,impact,recover}.png, golpe del remo contra el saco.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -398,6 +399,63 @@ async function captureWorldScenes(browser: Browser, baseUrl: string, outDir: str
   await probe.close();
 }
 
+/**
+ * Golpe contra el saco (M8.4): captures/M8/{swing-windup,swing-active,swing-impact,swing-recover}.png. Remo en la mano,
+ * de pie frente al saco a 2,0 m. Los pasos son de un tick de sim; el impacto es el tick en que `fx().hits` sube.
+ */
+async function captureCombatScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+  watchPage(page, failures);
+  await page.goto(baseUrl);
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+  await page.evaluate(
+    (deckY: number) => {
+      const g = window.__game;
+      if (!g) throw new Error('window.__game no existe');
+      g.pause();
+      g.giveItems(['oar']);
+      g.placePlayer({ frame: 'deck', feet: { x: -1.3, y: deckY, z: 1.0 }, yaw: Math.PI, pitch: 0 });
+      g.step(2);
+      g.events();
+    },
+    SHIP_SHAPE.deckY,
+  );
+  const shot = async (name: string): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    const calls = await page.evaluate(() => window.__game?.perf().drawCalls ?? -1);
+    console.log(`${name}: ${file} (draw calls ${calls})${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+  };
+  // Pulsación de un tick (flanco) y windup: el remo va hacia atrás. Después, un tick cada vez hasta el impacto (que es
+  // el primer tick de la ventana activa: su muestra del barrido cae al inicio de la ventana).
+  await page.evaluate(() => {
+    window.__game?.primary(true);
+    window.__game?.step(1);
+    window.__game?.primary(false);
+  });
+  const windupTicks = Math.round(0.9 * 60 * 0.45);
+  await page.evaluate((n: number) => window.__game?.step(n), windupTicks - 3);
+  await shot('swing-windup');
+  let hit = false;
+  for (let i = 0; i < 40 && !hit; i++) {
+    const before = await page.evaluate(() => window.__game?.fx().hits ?? 0);
+    await page.evaluate(() => window.__game?.step(1));
+    const after = await page.evaluate(() => window.__game?.fx().hits ?? 0);
+    if (after > before) {
+      hit = true;
+      await shot('swing-impact');
+    }
+  }
+  if (!hit) failures.push('el golpe no acertó al saco en la captura');
+  await page.evaluate(() => window.__game?.step(12));
+  await shot('swing-recover');
+  await page.close();
+  await probe.close();
+}
+
 /** Escenas de objetos (M7.5): captures/M7/{showcase,inventory}.png. Estantería de muestra y barra de ranuras. */
 async function captureItemScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
   const probe = await browser.newPage();
@@ -617,6 +675,8 @@ async function main(): Promise<void> {
       await captureHullScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M7') {
       await captureItemScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M8') {
+      await captureCombatScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

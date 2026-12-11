@@ -14,6 +14,7 @@ import {
   type PlayerView,
   type ViewPose,
   worldPersonPose,
+  TraumaShake,
 } from './render/camera';
 import { applyLookPreset, createRenderer } from './render/renderer';
 import { createSceneLights } from './render/lighting';
@@ -29,6 +30,13 @@ import { HoleView } from './render/views/holeView';
 import { FloodView } from './render/views/floodView';
 import { WaterJets } from './render/fx/waterJets';
 import { Splash } from './render/fx/splash';
+import { HitFx, SwingTracker, type FxRecord } from './render/fx/hitFx';
+import { canSwing } from '../sim/combat/melee';
+import { swingTiming, weaponStats, type WeaponStats } from '../sim/combat/weapons';
+import { handItem } from '../sim/player/inventory';
+import { ITEM_DEFS } from '../sim/items/itemDefs';
+import type { PlayerState } from '../sim/core/state';
+import { DummyView } from './render/views/dummyView';
 import { IslandsView } from './render/views/islandView';
 import { RocksView } from './render/views/rockView';
 import { PortView } from './render/views/portView';
@@ -187,6 +195,33 @@ shipView.group.add(holeView.group, floodView.mesh);
 const jets = new WaterJets();
 const splash = new Splash();
 scene.add(jets.group, splash.group);
+// Golpes (M8.4, solo vista): sacudida por trauma, pausa visual, partículas y texto cómico en un DOM propio.
+const shake = new TraumaShake();
+const comicEl = document.createElement('div');
+comicEl.style.cssText =
+  'position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);font:900 48px sans-serif;color:#ffd23f;' +
+  'text-shadow:3px 3px 0 #000;pointer-events:none;user-select:none;white-space:nowrap';
+document.body.appendChild(comicEl);
+const hitFx = new HitFx(shake, {
+  showText: (text) => {
+    comicEl.textContent = text;
+  },
+});
+scene.add(hitFx.group);
+const dummyView = new DummyView();
+shipView.group.add(dummyView.mesh);
+const swing = new SwingTracker();
+let prevPrimary = false;
+/** Arma en mano del jugador (o puños), con sus estadísticas de combate. */
+function heldWeapon(p: PlayerState): WeaponStats {
+  const held = handItem(p.inventory);
+  const isWeapon = held !== null && ITEM_DEFS[held.defId].type === 'weapon';
+  return weaponStats(isWeapon && held ? held.defId : 'fists');
+}
+/** Duración de un golpe con el arma de `p` (ticks). */
+const timingOf = (p: PlayerState) => swingTiming(heldWeapon(p).swingS);
+/** Tiempo (s) de render del último frame: el efecto de golpe avanza con él. 0 en las llamadas de prueba. */
+let frameDeltaS = 0;
 /** Eventos de la sim desde la última lectura del hook `events()` (acotado: no crece si nadie lo lee). */
 const eventLog: SimEvent[] = [];
 // Mundo visual (M5.4): islas, rocas y puerto con el mismo WorldSpec que usa la sim para sus colisores.
@@ -265,11 +300,35 @@ let viewOverride: { pos: THREE.Vector3; target: THREE.Vector3; noFog: boolean } 
 function stepOnce(): void {
   // Durante un reinicio la sim anterior ya está liberada: no se avanza.
   if (restarting) return;
-  sim.step(new Map([[LOCAL_PLAYER_ID, local.sample(sim.getState().tick + 1)]]));
+  // Golpe (M8.4): el flanco del botón primario inicia el swing del cliente con la misma regla que la sim (canSwing).
+  const before = sim.getState();
+  const input = local.sample(before.tick + 1);
+  const me0 = before.players.find((q) => q.id === LOCAL_PLAYER_ID);
+  if (input.primary && !prevPrimary && me0 && before.phase === 'playing' && !swing.view() && canSwing(me0)) {
+    swing.begin(timingOf(me0));
+  }
+  prevPrimary = input.primary;
+  sim.step(new Map([[LOCAL_PLAYER_ID, input]]));
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose, sim.getState().controls);
   // Eventos del tick: salpicaduras (M6.6) y registro para el hook events(). drainEvents vacía la cola de la sim.
   const events = sim.drainEvents();
+  // Efectos de golpe (M8.4) en el mismo paso que el evento: el golpe marca el swing y dispara FX.
+  const after = sim.getState();
+  const meA = after.players.find((q) => q.id === LOCAL_PLAYER_ID);
+  if (events.some((e) => e.type === 'MeleeHit')) swing.markHit();
+  const view = swing.view();
+  hitFx.onStep(events, {
+    tick: after.tick,
+    swingK: view?.k ?? 0,
+    frame: meA?.frame === 'world' ? 'world' : 'deck',
+    toWorld: (p) => {
+      const v = new THREE.Vector3(p.x, p.y, p.z);
+      return meA?.frame === 'world' ? v : shipView.group.localToWorld(v);
+    },
+  });
+  const outcome = swing.advance();
+  if (outcome === 'miss') hitFx.onMiss(after.tick);
   splash.consume(events, pose, sim.getState().timeS);
   // Aviso de vía de agua y motivo de derrota (M6.7).
   hudEvents.onEvents(events, sim.getState().timeS);
@@ -329,7 +388,10 @@ function render(alpha: number): void {
   const view = lerpPlayerView(viewPrev, viewCurr, alpha);
   if (view.frame === 'world') worldPersonPose(view, firstPerson);
   else firstPersonPose(shipView.group, view, firstPerson);
-  rig.applyFirstPerson(firstPerson.position, firstPerson.quaternion);
+  // Sacudida y traspié (M8.4) con el tiempo de render del frame; en pausa no avanzan.
+  dummyView.update(sim.getState().dummy);
+  const fxAngles = hitFx.update(frameDeltaS, renderClockS);
+  rig.applyFirstPerson(firstPerson.position, firstPerson.quaternion, fxAngles);
   if (viewOverride) {
     camera.position.copy(viewOverride.pos);
     camera.lookAt(viewOverride.target);
@@ -382,8 +444,17 @@ function render(alpha: number): void {
     hud.updateInventory(inventoryBarView(me.inventory));
     hud.setLeak(hudEvents.leakActive(st.timeS));
     hud.updateArrow(holeArrowVisible(me, st.hull.holes) ? nearestOpenHole(st.hull.holes, me.localPos, me.yaw) : null);
+    const swingView = swing.view();
+    const weapon = heldWeapon(me);
     hands.update(
-      { mode, walkedM: view.walkedM, renderTimeS: renderClockS, rudderAngleRad: st.controls?.rudderAngleRad ?? 0 },
+      {
+        mode,
+        walkedM: view.walkedM,
+        renderTimeS: renderClockS,
+        rudderAngleRad: st.controls?.rudderAngleRad ?? 0,
+        swing: swingView ? { k: hitFx.displayK(swingView.k), timing: swingView.timing } : null,
+        weaponLengthM: weapon.id === 'fists' ? 0 : weapon.reachM * 0.6,
+      },
       camera,
       shipView.group,
     );
@@ -435,7 +506,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     step(n: number) {
       stepTicks(n);
       acc = 0;
-      // Tras step se dibuja la pose actual (alpha 1), no la interpolada.
+      // Tras step se dibuja la pose actual (alpha 1) y sin tiempo de render: los efectos no avanzan.
+      frameDeltaS = 0;
       render(1);
     },
     state() {
@@ -447,6 +519,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     events() {
       // Los eventos ya se drenaron en stepOnce: el hook devuelve los acumulados desde la última lectura.
       return eventLog.splice(0);
+    },
+    primary(on: boolean) {
+      local.onMouseButton(0, on);
+    },
+    fx() {
+      return { hits: hitFx.hits, misses: hitFx.misses, log: hitFx.log.slice() as readonly FxRecord[] };
     },
     setWind(dirRad: number, speed: number) {
       sim.setWind(dirRad, speed);
@@ -546,6 +624,7 @@ function frame(now: number): void {
   renderClockS = now / 1000;
   const frameDelta = lastNow === null ? 0 : Math.min((now - lastNow) / 1000, MAX_FRAME_DELTA_S);
   lastNow = now;
+  frameDeltaS = frameDelta;
 
   // El ratón llega por eventos (PointerLockInput). La cámara libre (F1) vuela con las teclas del frame.
   rig.update(frameDelta, pointer.pressedKeys);

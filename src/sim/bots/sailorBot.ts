@@ -190,6 +190,8 @@ const STUCK_TICKS = B.stuckS * TICK_HZ;
 /** Combate del explorador (M9.6): alcance de golpe (m), radio de retirada ante el aviso del esqueleto (m), periodo de golpe (ticks) y umbral de curación (vida). */
 const FOE_REACH_M = 2;
 const WINDUP_RETREAT_M = 3;
+/** Distancia a la que el explorador entra a pegar: dentro del arco de los puños (1,2 m de alcance) y del remo. */
+const CLOSE_IN_M = 1;
 const SWING_PERIOD_TICKS = 60;
 const HEAL_BELOW_HP = 40;
 /** Punto de llenado del cubo: centro de la bodega. */
@@ -1085,8 +1087,9 @@ export class SailorBot {
       f.moveZ = -1;
       return true;
     }
-    if (dd > FOE_REACH_M) {
-      // Esqueleto dentro del radio de retirada pero sin aviso: se mantiene a distancia de golpe.
+    if (dd > CLOSE_IN_M) {
+      // Fuera del alcance de los puños (el remo llega más): se acerca con la mirada puesta en el enemigo.
+      if (aligned) f.moveZ = 1;
       return true;
     }
     if (aligned && this.swingCd === 0 && canSwing(p)) {

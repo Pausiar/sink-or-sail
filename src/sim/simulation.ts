@@ -369,6 +369,12 @@ export class Simulation {
     const sea: SeaContext = {
       ship: this.state.ship,
       waterY: (x, z) => waterHeightWorld(env, x, z),
+      // Lecho de las islas cercanas (M9.6): el nado no hunde los pies bajo un lomo de arena.
+      floorY: (x, z) => {
+        let h = -Infinity;
+        for (const f of this.islandFields) if (Math.hypot(x - f.x, z - f.z) < f.r + 8) h = Math.max(h, sampleIslandHeight(f, x, z));
+        return h;
+      },
       pointVelocity: (w) => {
         if (!this.ship) throw new Error('step: no hay barco para la velocidad en un punto');
         const v = this.ship.body.velocityAtPoint(w);

@@ -22,7 +22,7 @@ import { SHIP_SHAPE } from '../ship/shipShape';
 import { deckToSea, isOffDeck, ladderRoute, seaToDeck, shipToWorld, worldDirToShip, worldToShip } from './boarding';
 import { ladderInReachFromSea } from './interaction';
 import { createInventory } from './inventory';
-import { isSwimming, swimVelocity } from './swim';
+import { isOnFloor, isSwimming, swimVelocity } from './swim';
 
 const P = TUNING.player;
 const DEG = Math.PI / 180;
@@ -57,6 +57,8 @@ export interface SeaContext {
   readonly waterY: (x: number, z: number) => number;
   /** Velocidad del barco en un punto del mundo (m/s). */
   readonly pointVelocity: (w: Vec3) => Vec3;
+  /** Altura del lecho bajo (x, z) de mundo (m), o -Infinity si no hay lecho de isla (M9.6). */
+  readonly floorY?: (x: number, z: number) => number;
 }
 
 /** Centro de la cápsula para unos pies dados (m). */
@@ -276,9 +278,11 @@ export class PlayerSystem {
     }
 
     const waterY = sea.waterY(p.worldPos.x, p.worldPos.z);
-    if (isSwimming(p.worldPos.y, waterY)) {
+    const floor = sea.floorY ? sea.floorY(p.worldPos.x, p.worldPos.z) : -Infinity;
+    // Nada, o vadea/camina sobre el lecho de una isla (M9.6): el control horizontal sigue al jugador.
+    if (isSwimming(p.worldPos.y, waterY) || isOnFloor(p.worldPos.y, floor)) {
       const wish = planarVelocity(p.yaw, input.moveX, input.moveZ, P.swimSpeedMs);
-      p.worldVel = swimVelocity(p.worldPos.y, waterY, wish);
+      p.worldVel = swimVelocity(p.worldPos.y, waterY, wish, floor);
     } else {
       // Caída libre hasta el agua: gravedad del mundo, sin control horizontal.
       p.worldVel = { x: p.worldVel.x, y: p.worldVel.y + TUNING.gravityY * DT, z: p.worldVel.z };

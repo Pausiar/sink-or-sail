@@ -117,6 +117,10 @@ export class PlayerSystem {
       dropHeld: false,
       throwHeld: false,
       work: null,
+      health: P.healthMax,
+      consumeHeld: false,
+      drunkS: 0,
+      useWork: null,
     };
   }
 
@@ -228,6 +232,8 @@ export class PlayerSystem {
     p.dropHeld = false;
     p.throwHeld = false;
     p.work = null;
+    p.useWork = null;
+    p.consumeHeld = false;
     p.helmSailDir = 0;
     p.vel = { x: 0, y: 0, z: 0 };
     p.worldVel = { x: 0, y: 0, z: 0 };

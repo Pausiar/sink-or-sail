@@ -14,6 +14,9 @@ import { DebugBindings } from './bindings';
 /** Ranuras de inventario por código de tecla (1–5 → índice 0–4). */
 const SLOT_CODES: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'];
 
+/** Botón derecho del ratón (event.button === 2): consumir (M7.3). */
+const RIGHT_BUTTON = 2;
+
 export class LocalInput implements InputSource {
   /** Movimiento de ratón acumulado desde el último tick (píxeles). */
   private mouseDx = 0;
@@ -28,6 +31,9 @@ export class LocalInput implements InputSource {
   private throwPending = false;
   /** Ranura pedida con 1–5 y aún no entregada (0–4), o -1. */
   private slotPending = -1;
+  /** Botón derecho pulsado ahora (nivel) y pulsación que aún no se ha entregado (M7.3: consume). */
+  private consumeLevel = false;
+  private consumePending = false;
   private readonly bindings: DebugBindings;
 
   /** `held` devuelve los códigos de tecla (event.code) pulsados ahora mismo. */
@@ -44,10 +50,19 @@ export class LocalInput implements InputSource {
     this.mouseDy += dy;
   }
 
-  /** Descarta el movimiento acumulado (cambio de bloqueo o pérdida de foco). */
+  /** Descarta el movimiento acumulado y los botones (cambio de bloqueo o pérdida de foco). */
   onReset(): void {
     this.mouseDx = 0;
     this.mouseDy = 0;
+    this.consumeLevel = false;
+    this.consumePending = false;
+  }
+
+  /** Botón del ratón pulsado (down) o soltado. Solo el derecho cuenta, para consumir (M7.3). */
+  onMouseButton(button: number, down: boolean): void {
+    if (button !== RIGHT_BUTTON) return;
+    this.consumeLevel = down;
+    if (down) this.consumePending = true;
   }
 
   /** Registra una pulsación nueva (sin repeticiones automáticas del teclado). */
@@ -84,6 +99,9 @@ export class LocalInput implements InputSource {
     this.throwPending = false;
     frame.slot = this.slotPending;
     this.slotPending = -1;
+    // Botón derecho: nivel mientras está pulsado (el cofre y el kit lo usan así) más pulsación pendiente (banana, ron).
+    frame.consume = this.consumeLevel || this.consumePending;
+    this.consumePending = false;
     // Mover el ratón a la derecha (dx > 0) gira a la derecha: el yaw disminuye (ver rightVector en camera.ts).
     // Mover hacia abajo (dy > 0) mira hacia abajo: el pitch disminuye.
     frame.lookYawDelta = -this.mouseDx * this.sensitivity;

@@ -21,7 +21,7 @@ export interface IslandField {
 }
 
 /** Construye el heightfield de una isla desde su especificación (pura, determinista). */
-export function buildIslandField(spec: IslandSpec): IslandField {
+export function buildIslandField(spec: Pick<IslandSpec, 'x' | 'z' | 'r' | 'size' | 'noiseSeed'>): IslandField {
   const N = I.gridN;
   const noise = makeFbm(spec.noiseSeed);
   const peak = TUNING.islands.peakM[spec.size];
@@ -62,6 +62,17 @@ export function sampleIslandHeight(island: IslandField, x: number, z: number): n
   const h11 = height(island, a + 1, b + 1);
   if (fu + fv <= 1) return h00 + (h10 - h00) * fu + (h01 - h00) * fv;
   return h11 + (h01 - h11) * (1 - fu) + (h10 - h11) * (1 - fv);
+}
+
+/**
+ * Pendiente del relieve en (x, z) (°), con diferencias centrales de paso `TUNING.loot.slopeEpsM`. Es la misma
+ * fórmula que `slopeDeg` de la vista (islandView.ts), para que la colocación y la auditoría midan igual (M7.2).
+ */
+export function slopeDegAt(island: IslandField, x: number, z: number): number {
+  const e = TUNING.loot.slopeEpsM;
+  const gx = (sampleIslandHeight(island, x + e, z) - sampleIslandHeight(island, x - e, z)) / (2 * e);
+  const gz = (sampleIslandHeight(island, x, z + e) - sampleIslandHeight(island, x, z - e)) / (2 * e);
+  return (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
 }
 
 /** Crea el colisor de heightfield de la isla en el mundo Rapier (cuerpo fijo). No lo integra en Simulation. */

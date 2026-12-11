@@ -22,7 +22,19 @@ import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
 import { stepStations } from './player/interaction';
-import { restingWorldItem, stepPlayerItems, stepWorldItems } from './items/pickups';
+import {
+  createIslandLoot,
+  restingWorldItem,
+  stepPlayerItems,
+  stepWorldItems,
+  stepWorldObjects,
+  transferObjectsToDeck,
+  type Surface,
+} from './items/pickups';
+import { popChestContents, stepChestOpening } from './items/chests';
+import { stepConsumables } from './items/consumables';
+import { Rng, RngStreams } from './core/rng';
+import { buildIslandField, sampleIslandHeight, type IslandField } from './world/islands';
 import type { ItemDefId } from './items/itemDefs';
 import { SHIP_SHAPE } from './ship/shipShape';
 import { courseToPortRad, generateWorld, type WorldSpec } from './world/worldGen';
@@ -89,6 +101,9 @@ export class Simulation {
   /** Mundo de la semilla (islas, rocas, puerto) y sus colisores Rapier (PLAN.md M5.3). */
   private readonly worldSpec: WorldSpec;
   private readonly worldColliders: WorldColliders;
+  /** Relieve de cada isla (M7.2) y stream 'loot' de la semilla (M7.2 y M7.3: tiradas de botín y de cofres). */
+  private readonly islandFields: IslandField[];
+  private readonly lootRng: Rng;
   private ship: ShipBody | null = null;
   private readonly slots = new Map<PlayerId, PlayerSlot>();
   /**
@@ -114,6 +129,12 @@ export class Simulation {
     };
     this.physics = new PhysicsWorld();
     this.worldSpec = worldSpec;
+    // Botín de isla (M7.2): objetos y cofres al empezar, con el stream 'loot' y el relieve exacto de cada isla.
+    this.islandFields = worldSpec.islands.map((isl) => buildIslandField(isl));
+    this.lootRng = new RngStreams(seed).stream('loot');
+    const loot = createIslandLoot(worldSpec, this.islandFields, this.lootRng, () => this.entityIds.create());
+    this.state.worldObjects.push(...loot.objects);
+    this.state.chests.push(...loot.chests);
     this.worldColliders = new WorldColliders(this.physics, this.worldSpec);
     this.deck = DeckWorld.create();
     this.playerSystem = new PlayerSystem(this.deck, this.physics);
@@ -245,8 +266,22 @@ export class Simulation {
         spill: (liters, level) => {
           if (level === 'hold') hull.floodL += liters;
         },
+        // A pie en una isla o en el mar: coger, soltar y lanzar objetos del mundo (M7.4).
+        worldObjects: this.state.worldObjects,
+        chests: this.state.chests,
       });
     }
+    // Cofres y consumibles a pie (M7.3): E abre un cofre y el clic derecho usa banana, ron o kit. El contenido de un
+    // cofre abierto sale con impulsos del stream 'loot'. Después, los objetos sueltos del mundo caen o se posan.
+    for (const p of this.state.players) {
+      const f = inputs.get(p.id) ?? emptyInputFrame();
+      const opened = stepChestOpening(p, f, this.state.chests);
+      if (opened) this.state.worldObjects.push(...popChestContents(opened, this.lootRng, () => this.entityIds.create()));
+      stepConsumables(p, f, hull);
+    }
+    const windX = Math.cos(this.state.windDir) * TUNING.loot.driftMs;
+    const windZ = Math.sin(this.state.windDir) * TUNING.loot.driftMs;
+    stepWorldObjects(this.state.worldObjects, TUNING.gravityY, (x, z) => this.surfaceAt(x, z), { x: windX, y: 0, z: windZ });
     // Puestos (M4.4): el timón y el cabrestante dan órdenes al barco según quién los ocupa.
     const orders = stepStations(this.state.players, inputs);
     // Parche y cubo (M6.4): mantener E, con el progreso del jugador y su inventario.
@@ -291,6 +326,8 @@ export class Simulation {
       );
       if (flood.changed) this.ship.setExtraMassKg(flood.massKg);
     }
+    // Objetos del mar que caen en el volumen de cubierta pasan al mundo del barco (M7.4), con la pose ya integrada.
+    if (this.state.ship) transferObjectsToDeck(this.state.worldObjects, this.state.items, this.state.ship, SHIP_SHAPE.deckY);
     // Reglas (M6.5): victoria o derrota con la pose, el casco y el agua ya integrados en este tick.
     for (const e of evaluateRules(this.state, this.worldSpec.port)) this.ruleBus.emit(e);
     this.state.controls = this.shipSystem.snapshot(this.state.ship);
@@ -318,6 +355,15 @@ export class Simulation {
   drainEvents(): SimEvent[] {
     this.assertAlive('drainEvents');
     return [...this.bus.drain(), ...this.contactBus.drain(), ...this.hullBus.drain(), ...this.ruleBus.drain()];
+  }
+
+  /** Superficie del mundo en (x, z): el relieve de la isla que cubre el punto, o el mar en otro caso (M7.2 y M7.3). */
+  private surfaceAt(x: number, z: number): Surface {
+    for (const f of this.islandFields) {
+      if (Math.hypot(x - f.x, z - f.z) <= f.r) return { y: sampleIslandHeight(f, x, z), land: true };
+    }
+    const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
+    return { y: waterHeightWorld(env, x, z), land: false };
   }
 
   /** Estado actual (referencia viva, no una copia). */

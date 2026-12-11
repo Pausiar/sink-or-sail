@@ -8,6 +8,8 @@ export interface PointerLockOptions {
   onKeyPress?: (code: string) => void;
   /** Se llama con cada evento de ratón mientras el bloqueo está activo (movementX/Y en píxeles). */
   onMouseMove?: (dx: number, dy: number) => void;
+  /** Botones del ratón (0 izquierdo, 2 derecho) al pulsar o soltar, con el bloqueo activo (M7.3: consumir). */
+  onMouseButton?: (button: number, down: boolean) => void;
   /** Se llama al limpiar (cambio de bloqueo, foco o visibilidad): el receptor descarta lo acumulado. */
   onReset?: () => void;
 }
@@ -16,6 +18,7 @@ export class PointerLockInput {
   private readonly keys = new Set<string>();
   private readonly onKeyPress: ((code: string) => void) | undefined;
   private readonly onMouseMove: ((dx: number, dy: number) => void) | undefined;
+  private readonly onMouseButton: ((button: number, down: boolean) => void) | undefined;
   private readonly onReset: (() => void) | undefined;
 
   private readonly handleClick = (): void => {
@@ -33,6 +36,19 @@ export class PointerLockInput {
   private readonly handleMouseMove = (e: MouseEvent): void => {
     if (!this.locked) return;
     this.onMouseMove?.(e.movementX, e.movementY);
+  };
+
+  private readonly handleMouseDown = (e: MouseEvent): void => {
+    if (this.locked) this.onMouseButton?.(e.button, true);
+  };
+
+  private readonly handleMouseUp = (e: MouseEvent): void => {
+    if (this.locked) this.onMouseButton?.(e.button, false);
+  };
+
+  /** Con el bloqueo activo, el clic derecho consume y no abre el menú del navegador. */
+  private readonly handleContextMenu = (e: Event): void => {
+    if (this.locked) e.preventDefault();
   };
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
@@ -55,10 +71,14 @@ export class PointerLockInput {
   ) {
     this.onKeyPress = options.onKeyPress;
     this.onMouseMove = options.onMouseMove;
+    this.onMouseButton = options.onMouseButton;
     this.onReset = options.onReset;
     canvas.addEventListener('click', this.handleClick);
     document.addEventListener('pointerlockchange', this.handleLockChange);
     document.addEventListener('mousemove', this.handleMouseMove);
+    document.addEventListener('mousedown', this.handleMouseDown);
+    document.addEventListener('mouseup', this.handleMouseUp);
+    document.addEventListener('contextmenu', this.handleContextMenu);
     document.addEventListener('visibilitychange', this.handleVisibility);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -89,6 +109,9 @@ export class PointerLockInput {
     this.canvas.removeEventListener('click', this.handleClick);
     document.removeEventListener('pointerlockchange', this.handleLockChange);
     document.removeEventListener('mousemove', this.handleMouseMove);
+    document.removeEventListener('mousedown', this.handleMouseDown);
+    document.removeEventListener('mouseup', this.handleMouseUp);
+    document.removeEventListener('contextmenu', this.handleContextMenu);
     document.removeEventListener('visibilitychange', this.handleVisibility);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

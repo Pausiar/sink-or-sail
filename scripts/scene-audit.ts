@@ -1,7 +1,10 @@
 /**
  * Auditoría de escena (PLAN.md M5.6). Sin navegador: comprueba con datos la geometría de cada semilla.
  *
- *   npx tsx scripts/scene-audit.ts [--seeds N] [--plant-defect palm-float|spawn-water|rock-near-start]
+ *   npx tsx scripts/scene-audit.ts [--seeds N] [--plant-defect palm-float|spawn-water|rock-near-start|view-palm|view-rock|view-dock|loot-float]
+ *
+ * Botín de isla (M7.2, comprobación `botin`): cada objeto y cofre con la base en el suelo del colisor (±0,1 m), sobre
+ * tierra, con pendiente bajo loot.slopeMaxDeg y cofres a ≥ loot.chestMinSepM. `loot-float` sube el primer objeto 0,5 m.
  *
  * Para cada semilla 1..N: palmeras flotando, vegetación en el agua, rocas a menos de 250 m de la salida,
  * spawns y desembarcos sobre tierra y con pendiente < 30°, puerto alcanzable, colisor de Rapier frente a la
@@ -19,8 +22,10 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { hash32, Rng } from '../src/sim/core/rng';
+import { hash32, Rng, RngStreams } from '../src/sim/core/rng';
 import { initRapier, PhysicsWorld } from '../src/sim/physics/physicsWorld';
+import { createIslandLoot } from '../src/sim/items/pickups';
+import { itemDef } from '../src/sim/items/itemDefs';
 import { buildIslandField, sampleIslandHeight, type IslandField } from '../src/sim/world/islands';
 import {
   generateWorld,
@@ -66,6 +71,8 @@ export const AUDIT = {
   /** Altura desde la que se lanzan los rayos verticales (m); más alta que cualquier isla. */
   rayOriginYM: 50,
   rayMaxToiM: 100,
+  /** Botín (M7.2): la base de cada objeto y de cada cofre coincide con el suelo ±lootBaseTolM (m). */
+  lootBaseTolM: 0.1,
 } as const;
 
 /** Comprobaciones auditadas, en el orden de la tabla. */
@@ -80,11 +87,20 @@ export const CHECK_IDS = [
   'vistaVeg',
   'vistaRoca',
   'vistaPuerto',
+  'botin',
 ] as const;
 export type CheckId = (typeof CHECK_IDS)[number];
 
 /** Defectos que se pueden plantar para probar la auditoría. */
-export const PLANTABLE = ['palm-float', 'spawn-water', 'rock-near-start', 'view-palm', 'view-rock', 'view-dock'] as const;
+export const PLANTABLE = [
+  'palm-float',
+  'spawn-water',
+  'rock-near-start',
+  'view-palm',
+  'view-rock',
+  'view-dock',
+  'loot-float',
+] as const;
 export type PlantedDefect = (typeof PLANTABLE)[number];
 
 /** Hallazgo de una comprobación. `message` nombra la isla o el objeto afectado. */
@@ -128,6 +144,8 @@ export interface SeedMetrics {
   /** Forma visual de las rocas en unidades de r (el colisor es 1 y 1): cima mínima sobre el mar y radio máximo. */
   readonly rockVisualTopMinOverR: number;
   readonly rockVisualRadiusMaxOverR: number;
+  /** Botín de isla (M7.2): objetos, cofres y márgenes. */
+  readonly loot: LootMeasure;
 }
 
 /** Punto a comprobar: posición y etiqueta para el mensaje. */
@@ -209,6 +227,109 @@ export function checkStandPoints(
     }
   }
   return out;
+}
+
+/** Punto de botín a auditar: posición horizontal y base del objeto (centro menos medio alto) o del cofre (m). */
+export interface LootProbe {
+  readonly x: number;
+  readonly z: number;
+  readonly baseY: number;
+  readonly label: string;
+  readonly chest: boolean;
+}
+
+/** Medidas de botín de una semilla para el informe. */
+export interface LootMeasure {
+  readonly objects: number;
+  readonly chests: number;
+  readonly minGroundM: number;
+  readonly maxSlopeDeg: number;
+  readonly minChestSepM: number;
+  readonly maxBaseErrM: number;
+}
+
+/**
+ * Botín de isla (PLAN.md M7.2). Cada punto se mide con un rayo vertical contra el colisor de su isla: la base debe
+ * estar en el suelo (±lootBaseTolM), el suelo sobre tierra (> landMinM), la pendiente bajo loot.slopeMaxDeg (medida
+ * con la vista) y dos cofres separados al menos loot.chestMinSepM.
+ */
+export function checkLoot(
+  world: RAPIER.World,
+  islands: readonly { spec: IslandSpec; field: IslandField }[],
+  points: readonly LootProbe[],
+): { findings: Finding[]; measure: LootMeasure } {
+  const findings: Finding[] = [];
+  let minGround = Number.POSITIVE_INFINITY;
+  let maxSlope = 0;
+  let maxErr = 0;
+  for (const p of points) {
+    const host = islands.find(({ field }) => Math.hypot(p.x - field.x, p.z - field.z) <= field.r);
+    if (!host) {
+      findings.push({ check: 'botin', message: `${p.label} en (${fmt(p.x)}, ${fmt(p.z)}) fuera de cualquier isla` });
+      continue;
+    }
+    const field = host.field;
+    // Como en checkIslandCollider: solo cuenta el colisor de esta isla (tolerancia de 1 mm por float32).
+    const onIsland = (c: RAPIER.Collider): boolean => {
+      const t = c.translation();
+      return Math.abs(t.x - field.x) < 1e-3 && Math.abs(t.z - field.z) < 1e-3 && Math.abs(t.y) < 1e-3;
+    };
+    const ray = new RAPIER.Ray({ x: p.x, y: AUDIT.rayOriginYM, z: p.z }, { x: 0, y: -1, z: 0 });
+    const hit = world.castRay(ray, AUDIT.rayMaxToiM, true, undefined, undefined, undefined, undefined, onIsland);
+    if (!hit) {
+      findings.push({ check: 'botin', message: `${p.label} en (${fmt(p.x)}, ${fmt(p.z)}) sin suelo bajo él` });
+      continue;
+    }
+    const ground = AUDIT.rayOriginYM - hit.timeOfImpact;
+    minGround = Math.min(minGround, ground);
+    const err = Math.abs(p.baseY - ground);
+    maxErr = Math.max(maxErr, err);
+    if (err > AUDIT.lootBaseTolM) {
+      const verbo = p.baseY > ground ? 'flota' : 'está enterrado';
+      findings.push({
+        check: 'botin',
+        message: `${p.label} en (${fmt(p.x)}, ${fmt(p.z)}) ${verbo}: base ${fmt(p.baseY)} m, suelo ${fmt(ground)} m (tolerancia ${AUDIT.lootBaseTolM} m)`,
+      });
+    }
+    if (ground <= AUDIT.landMinM) {
+      findings.push({ check: 'botin', message: `${p.label} en (${fmt(p.x)}, ${fmt(p.z)}) no está sobre tierra: suelo ${fmt(ground)} m` });
+    }
+    const slope = slopeDeg(field, p.x, p.z);
+    maxSlope = Math.max(maxSlope, slope);
+    if (slope >= TUNING.loot.slopeMaxDeg) {
+      findings.push({
+        check: 'botin',
+        message: `${p.label} en (${fmt(p.x)}, ${fmt(p.z)}) con pendiente ${fmt(slope)}° (máximo ${TUNING.loot.slopeMaxDeg}°)`,
+      });
+    }
+  }
+  const chests = points.filter((p) => p.chest);
+  let minSep = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < chests.length; i++) {
+    for (let j = i + 1; j < chests.length; j++) {
+      const a = chests[i]!;
+      const b = chests[j]!;
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      minSep = Math.min(minSep, d);
+      if (d < TUNING.loot.chestMinSepM) {
+        findings.push({
+          check: 'botin',
+          message: `${a.label} y ${b.label} a ${fmt(d)} m (mínimo ${TUNING.loot.chestMinSepM} m)`,
+        });
+      }
+    }
+  }
+  return {
+    findings,
+    measure: {
+      objects: points.length - chests.length,
+      chests: chests.length,
+      minGroundM: minGround,
+      maxSlopeDeg: maxSlope,
+      minChestSepM: minSep,
+      maxBaseErrM: maxErr,
+    },
+  };
 }
 
 /** Puerto alcanzable: la ruta del WorldSpec (A* de worldGen) existe y deja el margen de ruta. */
@@ -624,6 +745,35 @@ export async function auditSeed(seed: number, plant?: PlantedDefect): Promise<Se
   const rockRes = checkRocks(world, rocksGeo, rocksView);
   findings.push(...rockRes.findings);
   findings.push(...checkPortView(world, spec, portView.group));
+  // Botín (M7.2): el mismo código que usa Simulation, con el stream 'loot' de la semilla y el relieve de cada isla.
+  let nextId = 1;
+  const loot = createIslandLoot(
+    spec,
+    islands.map((d) => d.field),
+    new RngStreams(seed).stream('loot'),
+    () => nextId++,
+  );
+  if (plant === 'loot-float') {
+    // Defecto plantado: el primer objeto suelto a +0,5 m sobre el suelo.
+    const first = loot.objects[0];
+    if (first) first.pos.y += 0.5;
+  }
+  const lootProbes: LootProbe[] = [
+    ...loot.objects.map((o, i) => ({
+      x: o.pos.x,
+      z: o.pos.z,
+      baseY: o.pos.y - itemDef(o.item.defId).heightM / 2,
+      label: `objeto ${i} (${o.item.defId})`,
+      chest: false,
+    })),
+    ...loot.chests.map((c, i) => ({ x: c.pos.x, z: c.pos.z, baseY: c.pos.y, label: `cofre ${i} (${c.tier})`, chest: true })),
+  ];
+  const lootRes = checkLoot(
+    world,
+    islands.map((d) => ({ spec: d.spec, field: d.field })),
+    lootProbes,
+  );
+  findings.push(...lootRes.findings);
   physics.dispose();
 
   const counts = Object.fromEntries(CHECK_IDS.map((c) => [c, 0])) as Record<CheckId, number>;
@@ -641,6 +791,7 @@ export async function auditSeed(seed: number, plant?: PlantedDefect): Promise<Se
     routeClearanceM: measureWorld(spec).routeClearanceM,
     rockVisualTopMinOverR: rockRes.visualTopMinOverR,
     rockVisualRadiusMaxOverR: rockRes.visualRadiusMaxOverR,
+    loot: lootRes.measure,
   };
   return {
     seed,
@@ -710,7 +861,7 @@ export function parseArgs(argv: string[]): Args {
 
 /** Imprime la tabla por semilla y el total; devuelve el número de defectos. */
 function printReport(reports: SeedReport[], plant?: PlantedDefect): number {
-  const head = ['seed', 'islas', 'palm', 'arb', 'rocas', 'flota', 'agua', 'roca<250', 'spawn', 'desemb', 'puerto', 'colis', 'vVeg', 'vRoca', 'vPuerto', 'err(m)', 'ms', 'def'];
+  const head = ['seed', 'islas', 'palm', 'arb', 'rocas', 'flota', 'agua', 'roca<250', 'spawn', 'desemb', 'puerto', 'colis', 'vVeg', 'vRoca', 'vPuerto', 'botin', 'err(m)', 'ms', 'def'];
   const rows = reports.map((r) => [
     r.seed,
     r.islands,
@@ -727,6 +878,7 @@ function printReport(reports: SeedReport[], plant?: PlantedDefect): number {
     r.counts.vistaVeg,
     r.counts.vistaRoca,
     r.counts.vistaPuerto,
+    r.counts.botin,
     r.maxColliderErrM.toFixed(4),
     Math.round(r.ms),
     r.defects.length,
@@ -751,6 +903,15 @@ function printReport(reports: SeedReport[], plant?: PlantedDefect): number {
     `roca visual (en r, colisor 1): cima mín ${fmt(mins((m) => m.rockVisualTopMinOverR))} (umbral ${AUDIT.rockTopMinOverR}); ` +
       `radio máx ${fmt(maxs((m) => m.rockVisualRadiusMaxOverR))} (umbral ${1 + AUDIT.rockRadiusTolRel}); ` +
       `rockCenterYM ${TUNING.worldPhysics.rockCenterYM} m`,
+  );
+  const lootMin = (f: (m: LootMeasure) => number): number => Math.min(...reports.map((r) => f(r.metrics.loot)));
+  const lootMax = (f: (m: LootMeasure) => number): number => Math.max(...reports.map((r) => f(r.metrics.loot)));
+  console.log(
+    `botín: objetos ${lootMin((m) => m.objects)}–${lootMax((m) => m.objects)} y cofres ${lootMin((m) => m.chests)}–${lootMax((m) => m.chests)} por semilla; ` +
+      `suelo bajo botín mín ${fmt(lootMin((m) => m.minGroundM))} m (umbral ${AUDIT.landMinM}); ` +
+      `pendiente máx ${fmt(lootMax((m) => m.maxSlopeDeg))}° (umbral ${TUNING.loot.slopeMaxDeg}°); ` +
+      `error base máx ${fmt(lootMax((m) => m.maxBaseErrM))} m (tolerancia ${AUDIT.lootBaseTolM} m); ` +
+      `separación de cofres mín ${fmt(lootMin((m) => m.minChestSepM))} m (mínimo ${TUNING.loot.chestMinSepM} m)`,
   );
   for (const r of reports) for (const d of r.defects) console.log(`DEFECTO seed ${d.seed} [${d.check}] ${d.message}`);
   return total;

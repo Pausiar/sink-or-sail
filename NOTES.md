@@ -392,3 +392,27 @@ Ajustes de tuning aplicados (aprobados por el coordinador; polar y física sin t
 Pérdidas restantes (run del paso 3a): semillas 9 (40 min, 2 agujeros, 136 L) y 11 (40 min, 1 agujero; no verificado tras el paso 3a si sigue clavada en la isla), 17 hundida (5 agujeros, 6030 L, 25,6 min). Pendiente: mirar la 9 y la 17 con trayectoria; el presupuesto de barridos (6) se agotó.
 
 Tuning NO aplicado (para decidir): ninguno más. Candidatos si se quiere bajar la media: `tackSpacingM` (300) y velocidad de bordo, o la prueba de avoidance con `lookAheadM` (120). Polar y física de la sim: no se proponen sin preguntar.
+
+## M7.1–M7.4: botín, cofres, consumibles y objetos en el mar
+
+**M7.1 (tablas y botín).** `src/sim/items/itemDefs.ts` (definiciones de §2.7 y §2.8) y `src/sim/items/lootTables.ts` (tablas). Decisiones:
+- Pesos de §2.8 en `lootTables.ts`. Los instrumentos se reparten uniformemente entre sus seis miembros, y las armas "raras" también (no hay pesos por miembro en el plan).
+- `plankStack` (4 tablas, de M6) se mantiene junto a `planks2`/`planks3` de §2.8.
+- Las mejoras ya obtenidas (`owned`) se excluyen de la tirada; el cofre grande da exactamente una mejora no repetida.
+- Prueba de frecuencias: los pesos de §2.8 están copiados a mano en `tests/unit/loot.test.ts` (`SPEC_LOOSE_WEIGHTS`), no leídos de la tabla, para que la prueba no sea circular. Defecto plantado (planks2 30→40): falla (0,0625 frente a 0,01).
+- Medido: 100 000 tiradas, desviación absoluta máxima 0,101 puntos; cofre pequeño con mejora 0,3473 sobre 20 000 (objetivo 0,35).
+
+**M7.2 (botín en isla).** `src/sim/world/worldGen.ts`: `lootPoint` coloca botín sobre el heightfield con suelo ≥ 0,6 m y pendiente < 20° (ε = 1 m, misma fórmula que la vista). Los cofres además van altos (≥ 0,6 de la altura máxima) o detrás de la escala de salida (≥ 10 m), y ≥ 2 m entre sí. Reintentos sobre 200 semillas: {1:173, 2:22, 3:4, 4:1}, sin fallos (igual que antes de M7). `buildIslandField` acepta `Pick<IslandSpec,…>` y se exporta `slopeDegAt` (`src/sim/world/islands.ts`). Auditoría: `scripts/scene-audit.ts` añade la columna `botin` (base a ±0,1 m, suelo > 0,3 m, pendiente < 20°, cofres ≥ 2 m). Defecto plantado `loot-float` (+0,5 m): 20/20 semillas con defecto, salida 1. Medido sin defectos: 34–37 objetos y 8 cofres por semilla; suelo mínimo 1,16 m; pendiente máxima 17,76°; error de base 0,00 m.
+
+**M7.3 (cofres y consumibles).** `src/sim/items/chests.ts` (mantener E 1,0 s = 60 ticks; el progreso va en `p.useWork`, separado del de reparación porque `stepRepair` borra `p.work` fuera de cubierta). `src/sim/items/consumables.ts`: banana +25 con tope 100, ron +40 con temporizador de "borrachera" de 10 s, kit de carpintero +25 de estructura en el banco (4 s, tope `TUNING.hull.structureMax`). La salud del jugador es 100 (`TUNING.player.healthMax`). Entrada `consume` en `PlayerInputFrame`; el clic derecho llega por `pointerLock.ts` → `localInput.ts` → `main.ts` (antes no había cableado de botones). Contenido del cofre tirado al abrir con el stream `loot`. Defectos plantados: curación sin tope → 2 pruebas fallan; abrir a 0,5 s → 2 fallan; objetos enterrados (centro − h/2) → 1 falla.
+- Prueba cambiada: "un cofre abierto no se vuelve a abrir" comprobaba que el número de objetos no cambiaba. Con M7.4, E sobre un objeto suelto lo recoge y el número baja legítimamente. La prueba ahora comprueba que no aparece ningún objeto con id nuevo (mayor que los anteriores), que es lo que mide el reabrir. Mismo defecto plantado (reabrir): falla.
+
+**M7.4 (objetos en el mar y transferencia al barco).** `src/sim/items/pickups.ts` (`stepSeaHand`, `stepWorldObjects`, `transferObjectsToDeck`), `src/sim/player/boarding.ts` (`isOverDeckVolume`: |y − cubierta| ≤ 0,5 m, |z| ≤ eslora/2, |x| ≤ manga de la línea de flotación). Cableado en `simulation.ts`.
+- Flotación de 1 punto: muelle hacia la superficie con K = 60 s⁻², amortiguamiento C = 10 s⁻¹ (semi-implícito). Deriva = viento · 0,3 m/s (`TUNING.loot.driftMs`).
+- Los objetos lanzados o caídos del barco al agua pasan a 'float'. Los que caen en el volumen de cubierta pasan a `items` con coordenadas locales y se mueven con el barco.
+- Decisiones: un cubo lleno que se suelta o lanza en el mar pierde su agua. No hay colisión de objetos con el casco: un objeto lanzado desde el agua atraviesa la pared y entra por el volumen de cubierta.
+- Desviación: en `PLAN.md` la prueba de "coger tabla" usa una tabla. Las tablas de M6 son contadores (no se llevan en la mano), así que la prueba usa un remo.
+- Desviación: las islas están lejos del barco (semilla 3: la más cercana, isla 5, a unos 500 m del origen). La prueba coge el remo en la playa de la isla con E (sin saltar), y luego lo coloca en el agua junto a la popa con `placePlayer`. El trayecto isla→barco no se hace.
+- Medido: remo a flote y = −0,0000 m con agua a 0 m; deriva 0,3000 m/s; remo lanzado llega a cubierta en 15 ticks, local (1,347; 3,000; 0,027); el barco se desplaza 0,568 m con oleaje de 1 y viento de 12 m/s, y el remo se mueve con él.
+- Defectos plantados: `driftMs` 0,3→0,6: falla la prueba de deriva (la prueba usa `DRIFT_SPEC_MS = 0,3`, no el valor de la sim, para no ser circular). Sin transferencia al barco: falla la prueba de lanzamiento.
+- Nado y escala (prueba existente de M4.5): nadada 9,60 m, subida 269 ticks, salto máximo en transferencias 0,1083 m, sin cambio.

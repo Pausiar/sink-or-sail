@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../../src/sim/simulation';
 import { emptyInputFrame, type PlayerInputFrame } from '../../src/sim/players/inputFrame';
-import type { ShipPose } from '../../src/sim/core/state';
+import type { ShipPose, WorldObjectState } from '../../src/sim/core/state';
+import { buildIslandField, sampleIslandHeight } from '../../src/sim/world/islands';
+import { itemDef } from '../../src/sim/items/itemDefs';
 import {
   deckToSea,
   isOffDeck,
@@ -23,6 +25,8 @@ const P = TUNING.player;
 const DEG = Math.PI / 180;
 /** Tope de la transferencia: ninguna posición mundial de los pies salta más de esto en un tick (m). */
 const MAX_TRANSFER_JUMP_M = 0.5;
+/** Deriva de un objeto a flote según PLAN.md M7.4 (m/s), fijada aquí y no leída de la sim: la prueba no es circular. */
+const DRIFT_SPEC_MS = 0.3;
 /** Ruta de la escala: el nadador rodea la popa por fuera del casco hasta el pie de la escala. */
 const SWIM_OUTSIDE_X_M = 2.6;
 
@@ -296,5 +300,178 @@ describe('saltar por la borda, nadar y subir (M4.5)', () => {
       return sim.hash();
     };
     expect(await hashOf()).toBe(await hashOf());
+  });
+});
+
+// Objetos sueltos del mundo que se llevan entre isla, mar y cubierta (PLAN.md M7.4).
+
+/** Coloca un remo suelto en el mundo, en reposo o en el aire, con id propio de la prueba. */
+function addOar(sim: Simulation, pos: Vec3, mode: 'rest' | 'air' | 'float' = 'rest'): void {
+  sim.getState().worldObjects.push({
+    id: 900_001,
+    item: { defId: 'oar', liters: 0 },
+    pos: { ...pos },
+    vel: { x: 0, y: 0, z: 0 },
+    mode,
+  });
+}
+
+/** Tick que mira al punto dado y pulsa E: recoge el objeto que el rayo corta (si está al alcance). */
+function pickAt(sim: Simulation, target: World): void {
+  tick(sim, aimInput(sim, target));
+  tick(sim, { interact: true });
+  tick(sim, {});
+}
+
+/** Primer remo que haya en el mundo o en la cubierta, o null. */
+function oarInWorld(sim: Simulation): WorldObjectState | null {
+  return sim.getState().worldObjects.find((o) => o.item.defId === 'oar') ?? null;
+}
+
+/**
+ * Punto de mira para lanzar desde el agua hasta la cubierta: el ángulo de lanzamiento (velocidad `throwSpeedMs`, sin
+ * rozamiento) que hace pasar el objeto por la banda de cubierta (0,4 m bajo la cubierta, dentro del volumen de
+ * captura) sobre el centro del barco. Desde el agua el alcance vertical es limitado: si no hay ángulo, falla.
+ */
+function throwAimPoint(sim: Simulation): World {
+  const ship = sim.getState().ship!;
+  const f = feetWorld(sim);
+  const eye = { x: f.x, y: f.y + P.eyeHeightM, z: f.z };
+  const target = shipToWorld(ship, { x: 0, y: SHIP_SHAPE.deckY - 0.4, z: 0 });
+  const d = Math.hypot(target.x - eye.x, target.z - eye.z);
+  const dy = target.y - eye.y;
+  const v = TUNING.inventory.throwSpeedMs;
+  const g = -TUNING.gravityY;
+  const heightAt = (th: number): number => d * Math.tan(th) - (g * d * d * (1 + Math.tan(th) ** 2)) / (2 * v * v);
+  let theta: number | null = null;
+  for (let th = -0.5; th < 1.5; th += 0.0005) {
+    if (heightAt(th) >= dy) {
+      theta = th;
+      break;
+    }
+  }
+  if (theta === null) throw new Error(`throwAimPoint: sin ángulo para llegar a la cubierta (dy ${dy.toFixed(3)} m, d ${d.toFixed(3)} m)`);
+  const hx = (target.x - eye.x) / d;
+  const hz = (target.z - eye.z) / d;
+  return { x: eye.x + hx * 10, y: eye.y + 10 * Math.tan(theta), z: eye.z + hz * 10 };
+}
+
+describe('objetos entre isla, mar y cubierta (M7.4)', () => {
+  it('coger remo en isla, nadar, subir y soltarlo en cubierta: queda en el mundo de cubierta y se mueve con el barco', async () => {
+    const sim = await setup();
+    const spec = sim.getWorldSpec();
+    const isl = spec.islands[0]!;
+    const field = buildIslandField(isl);
+    // Pies en la playa de la isla; el remo, a 1 m delante, sobre el relieve exacto.
+    const gx = isl.landing.x;
+    const gz = isl.landing.z;
+    const gy = sampleIslandHeight(field, gx, gz);
+    const dirX = (isl.x - gx) / Math.hypot(isl.x - gx, isl.z - gz);
+    const dirZ = (isl.z - gz) / Math.hypot(isl.x - gx, isl.z - gz);
+    const oarPos = { x: gx + dirX * 1.0, y: sampleIslandHeight(field, gx + dirX, gz + dirZ) + itemDef('oar').heightM / 2, z: gz + dirZ * 1.0 };
+    addOar(sim, oarPos);
+    sim.placePlayer(0, { frame: 'world', feet: { x: gx, y: gy + 0.02, z: gz }, yaw: 0, pitch: 0 });
+    tick(sim, {});
+    pickAt(sim, oarPos);
+    const held = sim.getState().players[0]!.inventory;
+    expect(oarInWorld(sim), 'el remo sale del mundo al cogerlo en la isla').toBeNull();
+    expect(held.slots.some((s) => s?.defId === 'oar'), 'el remo está en el inventario tras E en la isla').toBe(true);
+
+    // Al agua por la playa, y a la escala de popa. El salto por la borda queda fuera de esta prueba: se nada desde el agua.
+    const ship = sim.getState().ship!;
+    const entry = shipToWorld(ship, { x: 3.4, y: 0, z: SHIP_SHAPE.boardingLadder.zM });
+    sim.placePlayer(0, { frame: 'world', feet: { x: entry.x, y: swimFeetTargetY(0), z: entry.z }, yaw: 0, pitch: 0 });
+    for (let t = 0; t < 30; t++) tick(sim, {});
+    const results: TickResult[] = [];
+    swimToLadder(sim, results);
+    tick(sim, aimInput(sim, shipToWorld(sim.getState().ship!, { x: 0, y: (SHIP_SHAPE.boardingLadder.bottomY + SHIP_SHAPE.boardingLadder.topY) / 2, z: SHIP_SHAPE.boardingLadder.zM })));
+    tick(sim, { ...aimInput(sim, shipToWorld(sim.getState().ship!, { x: 0, y: (SHIP_SHAPE.boardingLadder.bottomY + SHIP_SHAPE.boardingLadder.topY) / 2, z: SHIP_SHAPE.boardingLadder.zM })), interact: true });
+    let n = 0;
+    while (sim.getState().players[0]!.frame === 'world' && n < 2000) {
+      tick(sim, {});
+      n += 1;
+    }
+    expect(sim.getState().players[0]!.frame, 'el jugador llega a cubierta con el remo en la mano').toBe('deck');
+
+    // G en cubierta: el remo queda en el mundo de cubierta, a los pies.
+    tick(sim, { drop: true });
+    const item = sim.getState().items.find((i) => i.item.defId === 'oar');
+    expect(item, 'el remo está en la cubierta tras G').toBeDefined();
+    const local0 = { ...item!.pos };
+    const worldAt = (): World => shipToWorld(sim.getState().ship!, local0);
+    const w0 = worldAt();
+    // El barco se mueve (viento sobre el casco): el remo sigue en la misma posición local y el mundo lo lleva.
+    // Olas altas y viento: el barco cabecea y balancea (sin velas no avanza en línea recta).
+    sim.setWeather(1, Math.PI / 2);
+    sim.setWind(Math.PI / 2, 12);
+    const shipStart = { ...sim.getState().ship!.pos };
+    const quatStart = sim.getState().ship!.quat;
+    let maxMove = 0;
+    for (let t = 0; t < 240; t++) {
+      tick(sim, {});
+      maxMove = Math.max(maxMove, dist(shipStart, sim.getState().ship!.pos));
+    }
+    const qEnd = sim.getState().ship!.quat;
+    const shipTilt = Math.abs(qEnd.x - quatStart.x) + Math.abs(qEnd.y - quatStart.y) + Math.abs(qEnd.z - quatStart.z);
+    const shipMoved = Math.max(maxMove, shipTilt);
+    const movedItem = dist(w0, worldAt());
+    const it2 = sim.getState().items.find((i) => i.item.defId === 'oar')!;
+    console.info(`[boarding] remo en cubierta: barco desplazado ${shipMoved.toFixed(3)} m; remo ${movedItem.toFixed(3)} m en el mundo`);
+    expect(shipMoved, `movimiento del barco ${shipMoved.toFixed(3)}`).toBeGreaterThan(0.05);
+    expect(it2.pos.x).toBeCloseTo(local0.x, 9);
+    expect(it2.pos.y).toBeCloseTo(local0.y, 9);
+    expect(it2.pos.z).toBeCloseTo(local0.z, 9);
+    expect(movedItem, `el remo se mueve con el barco ${movedItem.toFixed(3)} m`).toBeGreaterThan(0.05);
+  });
+
+  it('soltar el remo en el agua: flota (|y − agua| < 0,3 m tras 3 s) y deriva a 0,3 m/s', async () => {
+    const sim = await setup();
+    jumpOverboard(sim, []);
+    for (let t = 0; t < 240; t++) tick(sim, {});
+    const p = sim.getState().players[0]!;
+    addOar(sim, { x: p.worldPos.x + 0.9, y: 0.2, z: p.worldPos.z });
+    pickAt(sim, oarInWorld(sim)!.pos);
+    expect(sim.getState().players[0]!.inventory.slots.some((s) => s?.defId === 'oar'), 'el remo se coge en el agua').toBe(true);
+    tick(sim, { drop: true });
+    // Soltado sobre el agua en los pies: en cuanto toca la superficie pasa a flotar.
+    for (let t = 0; t < 180; t++) tick(sim, {});
+    const o = oarInWorld(sim)!;
+    const waterY = 0; // olas a cero
+    console.info(`[boarding] remo a flote: y ${o.pos.y.toFixed(4)} m, altura del agua ${waterY} m, modo ${o.mode}`);
+    expect(o.mode).toBe('float');
+    expect(Math.abs(o.pos.y - waterY), `|y − agua| ${Math.abs(o.pos.y - waterY).toFixed(4)} m`).toBeLessThan(0.3);
+    const x0 = o.pos.x;
+    const z0 = o.pos.z;
+    for (let t = 0; t < 60; t++) tick(sim, {});
+    const o2 = oarInWorld(sim)!;
+    const speed = Math.hypot(o2.pos.x - x0, o2.pos.z - z0) / 1;
+    console.info(`[boarding] deriva del remo ${speed.toFixed(4)} m/s`);
+    expect(speed, `deriva ${speed.toFixed(4)} m/s`).toBeCloseTo(DRIFT_SPEC_MS, 2);
+  });
+
+  it('lanzar el remo desde el agua hacia el volumen de cubierta: pasa al mundo del barco y queda posado en cubierta', async () => {
+    const sim = await setup();
+    jumpOverboard(sim, []);
+    for (let t = 0; t < 240; t++) tick(sim, {});
+    const p = sim.getState().players[0]!;
+    addOar(sim, { x: p.worldPos.x + 0.9, y: 0.2, z: p.worldPos.z });
+    pickAt(sim, oarInWorld(sim)!.pos);
+    tick(sim, aimInput(sim, throwAimPoint(sim)));
+    tick(sim, { throw: true });
+    expect(oarInWorld(sim)?.mode, 'el remo lanzado vuela en el aire').toBe('air');
+    let n = 0;
+    while (sim.getState().items.every((i) => i.item.defId !== 'oar') && n < 300) {
+      tick(sim, {});
+      n += 1;
+    }
+    const it1 = sim.getState().items.find((i) => i.item.defId === 'oar');
+    expect(it1, 'el remo lanzado entra en el mundo de cubierta').toBeDefined();
+    console.info(`[boarding] remo lanzado a cubierta en ${n} ticks, local (${it1!.pos.x.toFixed(3)}, ${it1!.pos.y.toFixed(3)}, ${it1!.pos.z.toFixed(3)})`);
+    expect(it1!.pos.y).toBeCloseTo(SHIP_SHAPE.deckY, 9);
+    expect(it1!.resting, 'entra posado en la cubierta, en coordenadas locales').toBe(true);
+    for (let t = 0; t < 120; t++) tick(sim, {});
+    const it2 = sim.getState().items.find((i) => i.item.defId === 'oar')!;
+    expect(it2.resting, 'el remo se posa en cubierta').toBe(true);
+    expect(it2.pos.y).toBeCloseTo(SHIP_SHAPE.deckY, 2);
   });
 });

@@ -110,6 +110,7 @@ const pointer = new PointerLockInput(canvas, {
     if (rig.currentMode === 'debugFly') rig.look(dx, dy);
     else local.onMouseMove(dx, dy);
   },
+  onMouseButton: (button, down) => local.onMouseButton(button, down),
   onReset: () => local.onReset(),
 });
 let debugHud: DebugHud | null = null;

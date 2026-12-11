@@ -5,6 +5,7 @@
 
 import { TUNING } from '../../shared/tuning';
 import { Rng, RngStreams } from '../core/rng';
+import { buildIslandField, sampleIslandHeight, slopeDegAt, type IslandField } from './islands';
 
 /** Tamaño de isla según §2.1. */
 export type IslandSize = 'small' | 'medium' | 'large';
@@ -250,7 +251,7 @@ function tryGenerate(seed: number, rng: Rng): WorldSpec | null {
     const noiseSeed = noiseSeeds[i];
     if (!p || noiseSeed === undefined) return null;
     const landing = landingFor(p, start, port);
-    const pop = populate(rng, p, landing);
+    const pop = populate(rng, p, landing, noiseSeed);
     if (!pop) return null;
     islands.push({
       id: i,
@@ -396,10 +397,17 @@ function landingFor(isl: PlacedIsland, start: Point2, port: Point2): Point2 {
   return { x: isl.x + (dx / len) * rr, z: isl.z + (dz / len) * rr };
 }
 
-/** Enemigos y botín de una isla (§2.6 y §2.8). Null si no hay sitio. */
-function populate(rng: Rng, isl: PlacedIsland, landing: Point2): { spawns: SpawnSpec[]; loot: LootSpec[] } | null {
+/** Enemigos y botín de una isla (§2.6 y §2.8). Null si no hay sitio. El botín se posa en suelo llano (M7.2). */
+function populate(
+  rng: Rng,
+  isl: PlacedIsland,
+  landing: Point2,
+  noiseSeed: number,
+): { spawns: SpawnSpec[]; loot: LootSpec[] } | null {
   const pop = W.population[isl.size];
+  const field = buildIslandField({ x: isl.x, z: isl.z, r: isl.r, size: isl.size, noiseSeed });
   const taken: Point2[] = [];
+  const chests: Point2[] = [];
   const spawns: SpawnSpec[] = [];
   const loot: LootSpec[] = [];
 
@@ -419,12 +427,52 @@ function populate(rng: Rng, isl: PlacedIsland, landing: Point2): { spawns: Spawn
   for (let k = 0; k < rng.int(pop.looseLoot[0], pop.looseLoot[1]); k++) lootIds.push('loose');
   if (pop.chest) lootIds.push(chestId);
   for (const lootTableId of lootIds) {
-    const p = inlandPoint(rng, isl, taken, landing, 0);
+    const isChest = lootTableId !== 'loose';
+    const p = lootPoint(rng, isl, field, taken, chests, spawns, landing, isChest);
     if (!p) return null;
     taken.push(p);
+    if (isChest) chests.push(p);
     loot.push({ lootTableId, x: p.x, z: p.z });
   }
   return { spawns, loot };
+}
+
+/**
+ * Punto de botín tierra adentro (M7.2): suelo a ≥ loot.minGroundM y pendiente < loot.slopeMaxDeg. Un cofre además va
+ * en la parte alta de la isla (suelo ≥ chestHighFrac de la cima) o a menos de chestBehindEnemyM de un enemigo y más
+ * lejos del desembarco que él; y a ≥ chestMinSepM de otro cofre. Null si no hay sitio en `maxTries` intentos.
+ */
+function lootPoint(
+  rng: Rng,
+  isl: PlacedIsland,
+  field: IslandField,
+  taken: readonly Point2[],
+  chests: readonly Point2[],
+  spawns: readonly SpawnSpec[],
+  landing: Point2,
+  isChest: boolean,
+): Point2 | null {
+  const L = TUNING.loot;
+  const pl = W.placement;
+  let maxH = Number.NEGATIVE_INFINITY;
+  for (const h of field.heights) maxH = Math.max(maxH, h);
+  for (let t = 0; t < L.maxTries; t++) {
+    const a = rng.range(0, TWO_PI);
+    const d = isl.r * rng.range(pl.innerFrac, pl.outerFrac);
+    const p = { x: isl.x + d * Math.cos(a), z: isl.z + d * Math.sin(a) };
+    if (taken.some((q) => dist(p, q) < pl.minSpacingM)) continue;
+    const ground = sampleIslandHeight(field, p.x, p.z);
+    if (ground < L.minGroundM) continue;
+    if (slopeDegAt(field, p.x, p.z) >= L.slopeMaxDeg) continue;
+    if (isChest) {
+      if (chests.some((q) => dist(p, q) < L.chestMinSepM)) continue;
+      const high = ground >= L.chestHighFrac * maxH;
+      const behind = spawns.some((s) => dist(p, s) <= L.chestBehindEnemyM && dist(p, landing) > dist(s, landing));
+      if (!high && !behind) continue;
+    }
+    return p;
+  }
+  return null;
 }
 
 /** Punto tierra adentro de la isla, lejos del desembarco y de otros puntos. */

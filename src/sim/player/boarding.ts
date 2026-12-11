@@ -108,6 +108,17 @@ export function seaToDeck(ship: ShipPose, worldFeet: Vec3, worldLook: Look): { l
 }
 
 /**
+ * true si un punto (local al barco) está dentro del volumen de cubierta: dentro del perfil del casco y a ±deckCatchM de
+ * la cubierta. Un objeto del mar que cae ahí pasa al mundo del barco (PLAN.md M7.4).
+ */
+export function isOverDeckVolume(local: Vec3): boolean {
+  const deckY = SHIP_SHAPE.deckY;
+  const c = TUNING.loot.deckCatchM;
+  if (Math.abs(local.y - deckY) > c) return false;
+  return Math.abs(local.z) <= HALF_LEN && Math.abs(local.x) <= waterlineHalfBeamAt(local.z);
+}
+
+/**
  * Ruta de subida por la escala de abordaje de popa (puntos en coordenadas locales del barco, en orden):
  * pie de la escala por fuera del espejo, cima de la escala por fuera y pie de la cubierta dentro de la popa.
  * La última coincide con la cubierta, donde el jugador pasa a frame 'deck'.

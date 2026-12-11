@@ -13,6 +13,7 @@ export function createInventory(): InventoryState {
     slots: Array.from({ length: I.slotCount }, () => null),
     planks: I.startPlanks,
     tar: 0,
+    doubloons: 0,
   };
 }
 

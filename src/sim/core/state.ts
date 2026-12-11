@@ -1,14 +1,19 @@
 import type { PlayerId } from '../../shared/types';
 import { TUNING } from '../../shared/tuning';
 import type { ItemDefId } from '../items/itemDefs';
+import type { ItemRoll } from '../items/lootTables';
 
 /** Fase de la partida (PLAN.md §1.4): 'playing' hasta la victoria o la derrota (M6.5). */
 export type GamePhase = 'playing' | 'won' | 'lost';
 
-/** Objeto concreto: definición y, para el cubo, el agua que lleva (L). */
+/**
+ * Objeto concreto: definición, para el cubo, el agua que lleva (L), y la cantidad de una pila de moneda o
+ * contador (doblones, M7.1). Sin `count`, cuenta como 1.
+ */
 export interface ItemInstance {
   readonly defId: ItemDefId;
   readonly liters: number;
+  readonly count?: number;
 }
 
 /** Inventario de un jugador (PLAN.md §2.5, M6.3). La mano es el objeto de la ranura activa. */
@@ -20,6 +25,8 @@ export interface InventoryState {
   /** Contadores aparte: tablas y brea (§2.5). */
   planks: number;
   tar: number;
+  /** Doblones: solo puntuación (§2.8, M7.4 al recogerlos). */
+  doubloons: number;
 }
 
 /**
@@ -27,7 +34,8 @@ export interface InventoryState {
  * cubo. Se reinicia al soltar E. `slotId` es el agujero (−1 con el cubo); `method` es tablas o brea ('none' en el cubo).
  */
 export interface WorkState {
-  readonly kind: 'patch' | 'fill' | 'empty';
+  /** 'chest' abre un cofre con E; 'kit' usa el kit de carpintero en el banco con clic derecho (M7.3). */
+  readonly kind: 'patch' | 'fill' | 'empty' | 'chest' | 'kit';
   readonly slotId: number;
   readonly method: 'planks' | 'tar' | 'none';
   /** Ticks seguidos con E y ticks necesarios para terminar. */
@@ -45,6 +53,29 @@ export interface WorldItemState {
   resting: boolean;
   /** Altura del suelo sobre el que cae el objeto (cubierta o suelo de la bodega, m local). */
   readonly floorY: number;
+}
+
+/**
+ * Objeto suelto fuera del barco, en coordenadas del mundo (PLAN.md M7.2 y M7.4): tirado en una isla ('rest'), en el aire
+ * ('air') o flotando en el mar ('float').
+ */
+export interface WorldObjectState {
+  readonly id: number;
+  readonly item: ItemInstance;
+  pos: { x: number; y: number; z: number };
+  vel: { x: number; y: number; z: number };
+  mode: 'rest' | 'air' | 'float';
+}
+
+/** Cofre de una isla (PLAN.md M7.2): su contenido se tira al crear la sim; `opened` lo cambia M7.3. */
+export interface ChestState {
+  readonly id: number;
+  readonly islandId: number;
+  readonly tier: 'chestSmall' | 'chestLarge';
+  /** Base del cofre en el suelo de la isla, en coordenadas del mundo (m). */
+  readonly pos: { x: number; y: number; z: number };
+  readonly contents: readonly ItemRoll[];
+  opened: boolean;
 }
 
 /** Mundo en que está el jugador: la cubierta del barco o el mar (M4.5 añade la transferencia). */
@@ -94,6 +125,14 @@ export interface PlayerState {
   throwHeld: boolean;
   /** Trabajo en curso con E (parche o cubo), o null (M6.4). */
   work: WorkState | null;
+  /** Vida del jugador (0..TUNING.player.healthMax). Sin daño todavía (M7.3). */
+  health: number;
+  /** Clic derecho (consumir) en el tick anterior: el flanco consume banana y ron (M7.3). */
+  consumeHeld: boolean;
+  /** Segundos que faltan del efecto del ron (cámara borracha, M7.3). 0 = sin efecto. */
+  drunkS: number;
+  /** Trabajo de abrir un cofre o usar el kit con el clic derecho, aparte de `work` (M7.3), o null. */
+  useWork: WorkState | null;
 }
 
 /** Pose y velocidades del barco en coordenadas del mundo (m, m/s, rad/s). */
@@ -163,6 +202,10 @@ export interface GameState {
   hull: HullState;
   /** Objetos sueltos en el mundo (cubierta y bodega, M6.3). */
   items: WorldItemState[];
+  /** Objetos sueltos fuera del barco: en las islas y en el mar (M7.2 y M7.4). */
+  worldObjects: WorldObjectState[];
+  /** Cofres de las islas (M7.2). */
+  chests: ChestState[];
 }
 
 /** Estado inicial determinista para una semilla. */
@@ -176,6 +219,8 @@ export function createInitialState(seed: number): GameState {
     ship: null,
     hull: createHullState(),
     items: [],
+    worldObjects: [],
+    chests: [],
   };
 }
 

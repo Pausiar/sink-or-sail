@@ -16,6 +16,8 @@ export interface PlayerInputFrame {
   interact: boolean;
   drop: boolean;
   throw: boolean;
+  /** Consumir (clic derecho, M7.3): nivel mientras está pulsado; la sim usa el flanco para banana y ron. */
+  consume: boolean;
   /** Slot de inventario a seleccionar (0–4), o -1 si no cambia. */
   slot: number;
   anchorToggle: boolean;
@@ -40,6 +42,7 @@ export function emptyInputFrame(): PlayerInputFrame {
     interact: false,
     drop: false,
     throw: false,
+    consume: false,
     slot: -1,
     anchorToggle: false,
     sailDelta: 0,

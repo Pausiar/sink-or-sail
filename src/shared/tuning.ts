@@ -163,6 +163,8 @@ export const TUNING = {
   },
   /** Jugador a pie (PLAN.md §2.5 y M4.2). Velocidades en m/s, longitudes en m. */
   player: {
+    /** Vida máxima (§2.5). Lo usa el consumo de objetos (M7.3). */
+    healthMax: 100,
     /** Caminar, correr y agachado. */
     walkSpeedMs: 4.2,
     sprintSpeedMs: 6.5,
@@ -477,6 +479,42 @@ export const TUNING = {
     /** Velocidad inicial al lanzar un objeto (m/s) y radio de la esfera con que el rayo detecta un objeto (m). */
     throwSpeedMs: 6,
     itemRadiusM: 0.3,
+  },
+  /**
+   * Botín de isla (PLAN.md M7.2): dónde se posan los objetos y cofres. Lo usan src/sim/world/worldGen.ts (puntos)
+   * y src/sim/items/pickups.ts (altura). Pendiente y altura se miden igual que la vista (islandView.ts).
+   */
+  loot: {
+    /** Pendiente máxima de un punto de botín (°) y distancia de medida de la pendiente (m). */
+    slopeMaxDeg: 20,
+    slopeEpsM: 1,
+    /** Altura mínima del suelo bajo un objeto (m). La auditoría exige > 0,3 m; aquí hay margen. */
+    minGroundM: 0.6,
+    /** Cofre "alto": suelo ≥ esta fracción de la cima máxima de la isla. */
+    chestHighFrac: 0.6,
+    /** Cofre "detrás de enemigos": a menos de esta distancia de un spawn y más lejos del desembarco que él (m). */
+    chestBehindEnemyM: 10,
+    /** Distancia mínima entre dos cofres (m); la auditoría la exige también. */
+    chestMinSepM: 2,
+    /** Reintentos por punto antes de dar la semilla por inválida. */
+    maxTries: 300,
+    /** Mantener E para abrir un cofre (s, M7.3) y radio de la esfera con que se apunta (m). */
+    chestOpenS: 1.0,
+    chestRadiusM: 0.5,
+    /** Impulso de los objetos al saltar del cofre: horizontal y vertical (m/s, M7.3). */
+    popHorizontalMs: 1.5,
+    popUpMs: 2.5,
+    /** Fracción mínima del impulso que sale al azar (el resto hasta el máximo es aleatorio, M7.3). */
+    popSpreadMin: 0.5,
+    /** Distancia horizontal al banco de la bodega para usar el kit de carpintero (m, M7.3). */
+    benchReachM: 1.5,
+    /** Deriva de los objetos flotantes (m/s), en la dirección del viento de las olas (M7.4). */
+    driftMs: 0.3,
+    /** Flotación de 1 punto: rigidez (1/s²) y amortiguamiento (1/s) del muelle hacia la altura del agua (M7.4). */
+    floatStiffnessPerS2: 60,
+    floatDampingPerS: 10,
+    /** Un objeto que cae en el volumen de cubierta (±m alrededor de la cubierta) pasa al mundo del barco (M7.4). */
+    deckCatchM: 0.5,
   },
   /** Parchear y achicar (PLAN.md §2.4 y M6.4). Lo usa src/sim/ship/repair.ts. Tiempos en s, distancias en m. */
   repair: {

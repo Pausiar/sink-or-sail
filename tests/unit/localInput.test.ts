@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { LocalInput } from '../../src/client/input/localInput';
 import { MOUSE_LOOK_SENSITIVITY } from '../../src/client/render/camera';
 import { TUNING } from '../../src/shared/tuning';
+import { emptyInputFrame } from '../../src/sim/players/inputFrame';
 
 function keysOf(...codes: string[]): () => ReadonlySet<string> {
   const set = new Set(codes);
@@ -179,5 +180,37 @@ describe('objetos: G, Q, 1–5 y E sostenida (M6.3, M6.4)', () => {
     expect(f.drop).toBe(true);
     expect(f.interact).toBe(true);
     expect(f.throw).toBe(false);
+  });
+});
+
+describe('clic derecho para consumir (M7.3)', () => {
+  it('el botón derecho (2) da consume mientras está pulsado, y el izquierdo no', () => {
+    const input = new LocalInput(keysOf());
+    input.onMouseButton(0, true);
+    expect(input.sample(1).consume).toBe(false);
+    input.onMouseButton(2, true);
+    expect(input.sample(2).consume).toBe(true);
+    expect(input.sample(3).consume).toBe(true);
+    input.onMouseButton(2, false);
+    expect(input.sample(4).consume).toBe(false);
+  });
+
+  it('una pulsación corta del derecho llega como un tick aunque se suelte antes', () => {
+    const input = new LocalInput(keysOf());
+    input.onMouseButton(2, true);
+    input.onMouseButton(2, false);
+    expect(input.sample(1).consume).toBe(true);
+    expect(input.sample(2).consume).toBe(false);
+  });
+
+  it('onReset suelta el botón derecho (pérdida de bloqueo o foco)', () => {
+    const input = new LocalInput(keysOf());
+    input.onMouseButton(2, true);
+    input.onReset();
+    expect(input.sample(1).consume).toBe(false);
+  });
+
+  it('un frame vacío no consume', () => {
+    expect(emptyInputFrame().consume).toBe(false);
   });
 });

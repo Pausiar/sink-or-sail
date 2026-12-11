@@ -118,6 +118,8 @@ export class PlayerSystem {
       throwHeld: false,
       work: null,
       health: P.healthMax,
+      sinceHurtS: 0,
+      koS: 0,
       consumeHeld: false,
       drunkS: 0,
       useWork: null,

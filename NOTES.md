@@ -574,3 +574,60 @@ vista de primera persona: 37. No hay captura de vista aérea del golpe.
 
 Gates: typecheck OK; purity OK (48 archivos); vitest 45 archivos, 429 pruebas OK; build OK; scene-audit exit 0 (0
 defectos); e2e completo 18/18 (secuencial). Después `git checkout captures/M2 captures/M6`. No hay commit ni push.
+
+## M9.1–M9.4 Enemigos de isla: navegación, serpiente, esqueleto, spawner y salud (solo sim)
+
+Qué hay:
+- `enemies/islandNav.ts`: rejilla por isla (celda 2 m; transitable si pendiente < 35°, altura > −0,8 m y dentro del
+  disco). A* con 8 vecinos sin cortar esquinas. `NavBudget` = 2 búsquedas por tick para todos los enemigos. `NavAgent`
+  replanifica como mucho cada 0,5 s y escala los atascos: paso lateral, replanificación y teletransporte al nodo
+  transitable más cercano.
+- `enemies/enemyCommon.ts`: `Enemy` (estados hidden/idle/aggro/attack/windup/stunned/dead), `hitEnemy` (daño con
+  `applyDamage` de M8), `moveToward`/`displace` (movimiento solo a celdas transitables de su isla).
+- `enemies/snake.ts` y `enemies/skeleton.ts`: §2.6. `enemies/spawner.ts`: enemigos desde `WorldSpec.islands[].spawns`
+  y `awakeEnemies` (dormidos a > 120 m; como mucho 40 activos, los más cercanos primero).
+- `player/health.ts`: daño, regeneración (1 HP/s tras 8 s), K.O. (8 s), reaparición en cubierta con 50 HP.
+- Sim: `state.enemies`, paso de enemigos tras el combate, golpes del jugador a enemigos (en el mar), `PlayerHit`,
+  `PlayerKo`, `PlayerRespawn`, `EnemyHit`, `EnemyKilled` por `drainEvents`. Stream nuevo `enemies` (recomposición).
+  `dispose()` vacía enemigos y restos. Números en `TUNING.enemies` y `TUNING.player` (regen, K.O., reaparición).
+
+Decisiones (no fijadas por el plan, o resueltas a favor de una cláusula):
+- Aturdimiento de enemigos seguro (`stunChance` 1 para serpientes). §2.6 dice "1 golpe de sartén la aturde"; §2.7 da
+  `stunChance` 0,4 para la sartén. Para enemigos se sigue §2.6. El resto de objetos conserva 0,4.
+- Serpiente: pierde al jugador a 15 m (`loseM`). Esqueleto: enfriamiento de 1,2 s tras cada golpe (`cooldownS`).
+- Progreso del atasco: reducción de la distancia al objetivo ≥ 0,3 m en 2 s, no desplazamiento total. Con el
+  desplazamiento, el paso lateral contaba como avance y la escalada no llegaba a replanificar ni a teletransportar
+  (detectado por `islandNav.test.ts`).
+- Teletransporte invisible solo si ningún jugador está a menos de 30 m (`teleportUnseenM`): aproximación de "nadie mira".
+- Golpe a enemigo: radio 0,4 m y centro a 0,9 m sobre el suelo. Se emite `MeleeHit` (targetKind 'enemy') y además
+  `EnemyHit`. Al morir, el esqueleto suelta 12 huesos en el pool de restos; la serpiente no suelta restos.
+- Recomposición del esqueleto: tirada al morir (30 %, stream 'enemies'); a los 40 s revive si el jugador está a < 25 m.
+- K.O.: el objeto de la mano queda en el sitio (cubierta: en la rejilla de cubierta; mar: objeto suelto que cae).
+- Con un solo jugador local, `EnemyHit` y `MeleeHit` se atribuyen al swing local. `PlayerHit` no lleva id de jugador.
+
+Desviaciones:
+- El esqueleto no es un cuerpo cinemático de Rapier con controlador de personaje: se integra en código sobre el
+  heightfield. Así no hay colisión física con rocas ni con otros cuerpos, solo la rejilla de la isla.
+- No hay vista de K.O. (la caída de cámara de 2 s es de M9.5/M13). El K.O. cuenta 8 s completos.
+- Las rejillas se construyen al crear la sim: `Simulation.create` tarda ~183 ms en la semilla 3 (medido; no comparado con la versión anterior).
+
+Medidas (semilla 3 y tests):
+- Caminos desde cada spawn al desembarco: 20 semillas, todas las islas, sin fallos.
+- Persecución de 5 min con jugador scripted (4,2 m/s), esqueleto 3,4 m/s: racha máxima de atasco ≤ 4 s (semillas 1–3,
+  islas 0 y 2). Esta prueba no ejercita la recuperación: no hay atasco que recuperar. La recuperación se prueba con una
+  pared sin ruta (`islandNav.test.ts`): 3 escalones y teletransporte en 25 s.
+- Serpiente: aggro a 6 m; 1 m → mordisco cada 1,4 s (±1 tick); lanzamiento de 2 m; sartén aturde 1,5 s (20/20);
+  no sale de la isla.
+- Esqueleto: quieto a 1 m → aviso de 36 ticks (0,6 s) y 12 de daño por golpe; alejándose a 4,2 m/s → 0 golpes; 4
+  golpes de remo (14) → 45 → 31 → 17 → 3 → 0; recomposición a 40 s con el jugador a 5 m, no con el jugador a 30 m.
+- Spawner: un enemigo por spawn del mundo; con el jugador a > 120 m todos duermen; 60 enemigos con el jugador cerca
+  despiertan 40. Coste de decidir quién duerme con 40 dormidos: menos de 0,1 ms por tick (medido en la prueba).
+- Sim: jugador en el mundo junto a una serpiente real recibe ≥ 3 `PlayerHit` en 12 s. K.O. y reaparición en cubierta.
+
+Defectos plantados (revertidos, md5 verificado):
+- Mordisco de la serpiente con cadencia doble (`snake.ts`, `biteIntervalS * 0.5`): falla "a 1 m muerde 8 cada 1,4 s".
+- Recuperación de atascos desactivada (`islandNav.ts`): falla "sin ruta y con una pared… escala". Con la métrica de
+  distancia al objetivo, esta prueba es la que detecta el defecto.
+
+Gates: typecheck OK; purity OK (54 archivos); vitest 49 archivos, 457 pruebas OK; build OK; scene-audit exit 0 (0
+defectos). No se extendió scene-audit a enemigos. No se ejecutó e2e (no se tocó cliente). No hay commit ni push.

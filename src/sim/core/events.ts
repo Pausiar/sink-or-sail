@@ -133,7 +133,7 @@ export class EventBus<E extends EventBase = EventBase> {
  */
 export interface MeleeHitEvent extends EventBase {
   readonly type: 'MeleeHit';
-  readonly targetKind: 'dummy' | 'object';
+  readonly targetKind: 'dummy' | 'object' | 'enemy';
   readonly targetId: number;
   readonly weaponId: string;
   readonly damage: number;
@@ -144,6 +144,48 @@ export interface MeleeHitEvent extends EventBase {
   readonly point: { readonly x: number; readonly y: number; readonly z: number };
 }
 
-/** Eventos de combate (PLAN.md M8.2). */
-export type CombatEvent = MeleeHitEvent;
+/** Golpe a un enemigo (PLAN.md M9.2). */
+export interface EnemyHitEvent extends EventBase {
+  readonly type: 'EnemyHit';
+  readonly enemyId: number;
+  readonly enemyKind: 'serpent' | 'skeleton';
+  readonly damage: number;
+  readonly dead: boolean;
+  readonly stunned: boolean;
+  readonly point: { readonly x: number; readonly y: number; readonly z: number };
+}
+
+/** Un enemigo muere; sus restos salen al pool de restos (PLAN.md M9.3). */
+export interface EnemyKilledEvent extends EventBase {
+  readonly type: 'EnemyKilled';
+  readonly enemyId: number;
+  readonly enemyKind: 'serpent' | 'skeleton';
+}
+
+/** Un enemigo golpea al jugador (PLAN.md M9.4). */
+export interface PlayerHitEvent extends EventBase {
+  readonly type: 'PlayerHit';
+  readonly enemyKind: 'serpent' | 'skeleton';
+  readonly damage: number;
+  readonly health: number;
+}
+
+/** El jugador cae en K.O. (PLAN.md §2.5, M9.4). */
+export interface PlayerKoEvent extends EventBase {
+  readonly type: 'PlayerKo';
+}
+
+/** El jugador reaparece en cubierta tras el K.O. (PLAN.md §2.5, M9.4). */
+export interface PlayerRespawnEvent extends EventBase {
+  readonly type: 'PlayerRespawn';
+}
+
+/** Eventos de combate (PLAN.md M8.2, M9). */
+export type CombatEvent =
+  | MeleeHitEvent
+  | EnemyHitEvent
+  | EnemyKilledEvent
+  | PlayerHitEvent
+  | PlayerKoEvent
+  | PlayerRespawnEvent;
 

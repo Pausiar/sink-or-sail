@@ -2,6 +2,7 @@ import type { PlayerId } from '../../shared/types';
 import { TUNING } from '../../shared/tuning';
 import type { ItemDefId } from '../items/itemDefs';
 import type { ItemRoll } from '../items/lootTables';
+import type { Enemy } from '../enemies/enemyCommon';
 
 /** Fase de la partida (PLAN.md §1.4): 'playing' hasta la victoria o la derrota (M6.5). */
 export type GamePhase = 'playing' | 'won' | 'lost';
@@ -127,8 +128,12 @@ export interface PlayerState {
   throwHeld: boolean;
   /** Trabajo en curso con E (parche o cubo), o null (M6.4). */
   work: WorkState | null;
-  /** Vida del jugador (0..TUNING.player.healthMax). Sin daño todavía (M7.3). */
+  /** Vida del jugador (0..TUNING.player.healthMax). */
   health: number;
+  /** Segundos desde el último daño (regeneración, M9.4). */
+  sinceHurtS: number;
+  /** Segundos de K.O. que quedan (0 = en pie). Al llegar a 0 reaparece en cubierta (M9.4). */
+  koS: number;
   /** Clic derecho (consumir) en el tick anterior: el flanco consume banana y ron (M7.3). */
   consumeHeld: boolean;
   /** Segundos que faltan del efecto del ron (cámara borracha, M7.3). 0 = sin efecto. */
@@ -210,6 +215,8 @@ export interface GameState {
   chests: ChestState[];
   /** Saco de práctica en la cubierta (M8.3), o null si no hay. */
   dummy: DummyState | null;
+  /** Enemigos de isla de todas las islas (M9): vivos, dormidos o muertos (ver spawner.ts). */
+  enemies: Enemy[];
   /** Restos de los golpes (astillas, huesos), en el pool (M8.3). */
   debris: DebrisState[];
 }
@@ -252,6 +259,7 @@ export function createInitialState(seed: number): GameState {
     worldObjects: [],
     chests: [],
     dummy: null,
+    enemies: [],
     debris: [],
   };
 }

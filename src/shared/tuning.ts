@@ -165,6 +165,11 @@ export const TUNING = {
   player: {
     /** Vida máxima (§2.5). Lo usa el consumo de objetos (M7.3). */
     healthMax: 100,
+    /** Regeneración (M9.4): 1 HP/s tras 8 s sin daño. K.O.: 8 s y reaparición con 50 HP. */
+    regenDelayS: 8,
+    regenHps: 1,
+    koS: 8,
+    respawnHp: 50,
     /** Caminar, correr y agachado. */
     walkSpeedMs: 4.2,
     sprintSpeedMs: 6.5,
@@ -657,5 +662,56 @@ export const TUNING = {
     /** Fallo del golpe: traspié (s) e inclinación de la cámara (grados). */
     missStumbleS: 0.35,
     missTiltDeg: 4,
+  },
+  /** Enemigos de isla (PLAN.md §2.6, M9). Números de §2.6 salvo lo marcado como decisión en NOTES.md. */
+  enemies: {
+    /** Navegación por isla (M9.1): celda (m), pendiente máxima (°), altura mínima (m), replanificación por agente (s),
+     * búsquedas A* por tick en total, ventana de atasco (s), desplazamiento mínimo en la ventana (m) y paso lateral (m). */
+    navCellM: 2,
+    navMaxSlopeDeg: 35,
+    navMinHeightM: -0.8,
+    navReplanS: 0.5,
+    navSearchesPerTick: 2,
+    stuckWindowS: 2,
+    stuckMinMoveM: 0.3,
+    stuckStepM: 1.5,
+    /** Cuerpo de un enemigo a efectos del golpe (m): radio y altura del centro sobre el suelo. */
+    bodyRadiusM: 0.4,
+    bodyCenterM: 0.9,
+    /** Dormidos (M9.4): un enemigo sin jugador a menos de `dormantM` no se simula. Máximo de activos a la vez. */
+    dormantM: 120,
+    /** Teletransporte de atasco solo si ningún jugador está a menos de `teleportUnseenM` (aproximación de "nadie mira"). */
+    teleportUnseenM: 30,
+    maxActive: 40,
+    /** Serpiente: §2.6. Pierde al jugador a `loseM` (decisión). Lanzamiento: alcance, cadencia, duración (s) y velocidad. */
+    serpent: {
+      hp: 20,
+      biteDmg: 8,
+      biteIntervalS: 1.4,
+      reachM: 1.2,
+      lungeReachM: 2,
+      lungeCooldownS: 3,
+      lungeS: 0.33,
+      speedMs: 3,
+      detectM: 7,
+      loseM: 15,
+      stunS: 1.5,
+    },
+    /** Esqueleto: §2.6. `cooldownS` tras cada golpe es decisión (el plan no lo fija). */
+    skeleton: {
+      hp: 45,
+      hitDmg: 12,
+      windupS: 0.6,
+      reachM: 1.8,
+      cooldownS: 1.2,
+      speedMs: 3.4,
+      aggroM: 18,
+      loseM: 35,
+      waterMaxDepthM: 0.8,
+      bones: 12,
+      recomposeChance: 0.3,
+      recomposeS: 40,
+      recomposeNearM: 25,
+    },
   },
 } as const;

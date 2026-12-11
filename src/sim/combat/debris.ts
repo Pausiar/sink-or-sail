@@ -39,6 +39,21 @@ export function spawnDebris(
 }
 
 /**
+ * Suelta los huesos de un enemigo muerto (`bones` piezas, M9.3): un resto de tipo hueso cada una, con velocidad
+ * aleatoria. Mismo pool y mismo límite que los restos de los golpes.
+ */
+export function spawnBones(list: DebrisState[], rng: Rng, origin: Vec3, frame: PlayerFrame, nextId: () => number, bones: number): void {
+  const C = TUNING.combat;
+  for (let i = 0; i < bones; i++) {
+    const a = rng.range(0, 2 * Math.PI);
+    const sp = rng.range(0, C.debrisSpeedMs);
+    const up = rng.range(0.5, 1.5) * C.debrisSpeedMs * 0.5;
+    list.push({ id: nextId(), kind: 'bone', frame, pos: { ...origin }, vel: { x: Math.sin(a) * sp, y: up, z: Math.cos(a) * sp }, ageS: 0 });
+  }
+  while (list.length > C.debrisMax) list.shift();
+}
+
+/**
  * Avanza los restos un paso `dt`: envejecen, caen por la gravedad y se quedan en `floorY` al tocarlo. Quita los que
  * cumplen `debrisLifeS`. Muta la lista en sitio.
  */

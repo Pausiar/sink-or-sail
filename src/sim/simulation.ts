@@ -44,6 +44,13 @@ import { weaponStats, type WeaponStats } from './combat/weapons';
 import { applyDamage, registerWeaponHit } from './combat/damage';
 import { spawnDebris, stepDebris } from './combat/debris';
 import { createDummy, dummyCenter, kickDummy, stepDummy } from './items/dummy';
+import { spawnBones } from './combat/debris';
+import { buildNavGrid, NavBudget, type NavGrid } from './enemies/islandNav';
+import { awakeEnemies, createEnemies } from './enemies/spawner';
+import { hitEnemy, type Enemy, type EnemyCtx } from './enemies/enemyCommon';
+import { stepSnake } from './enemies/snake';
+import { stepSkeleton } from './enemies/skeleton';
+import { hurtPlayer, stepHealth } from './player/health';
 import { handItem } from './player/inventory';
 import { ITEM_DEFS } from './items/itemDefs';
 
@@ -114,6 +121,10 @@ export class Simulation {
   /** Golpes cuerpo a cuerpo (M8.1), su stream 'combat' (M8.2: aturdir) y el bus de sus eventos (MeleeHit). */
   private readonly melee = new MeleeSystem();
   private readonly combatRng: Rng;
+  /** Enemigos (M9): stream 'enemies' (recomposición del esqueleto), presupuesto de A* por tick y rejillas por isla. */
+  private readonly enemyRng: Rng;
+  private readonly navBudget = new NavBudget();
+  private readonly navGrids: NavGrid[];
   private readonly combatBus = new EventBus<CombatEvent>();
   private ship: ShipBody | null = null;
   private readonly slots = new Map<PlayerId, PlayerSlot>();
@@ -149,6 +160,10 @@ export class Simulation {
     // Saco de práctica en cubierta (M8.3): se crea después del botín para no cambiar los ids de la semilla.
     this.state.dummy = createDummy(this.entityIds.create());
     this.combatRng = new RngStreams(seed).stream('combat');
+    this.enemyRng = new RngStreams(seed).stream('enemies');
+    // Enemigos (M9.4): uno por spawn de cada isla, dormidos hasta que un jugador se acerca. Rejillas de navegación por isla.
+    this.navGrids = this.islandFields.map((f) => buildNavGrid(f));
+    this.state.enemies = createEnemies(worldSpec, this.islandFields, (i) => this.navGrids[i]!, () => this.entityIds.create());
     this.worldColliders = new WorldColliders(this.physics, this.worldSpec);
     this.deck = DeckWorld.create();
     this.playerSystem = new PlayerSystem(this.deck, this.physics);
@@ -263,7 +278,10 @@ export class Simulation {
   step(rawInputs: Map<PlayerId, PlayerInputFrame>): void {
     this.assertAlive('step');
     // Con la partida terminada la sim sigue (barco, agua, cinemática) pero ignora las órdenes de los jugadores (M6.5).
-    const inputs = this.state.phase === 'playing' ? rawInputs : new Map<PlayerId, PlayerInputFrame>();
+    const live = this.state.phase === 'playing' ? rawInputs : new Map<PlayerId, PlayerInputFrame>();
+    // Un jugador en K.O. no recibe órdenes (M9.4).
+    const inputs = new Map(live);
+    for (const p of this.state.players) if (p.koS > 0) inputs.set(p.id, emptyInputFrame());
     this.state.tick += 1;
     this.state.timeS = this.state.tick * DT;
     spinnerSystem(this.state, DT);
@@ -366,6 +384,7 @@ export class Simulation {
   /** Combate (M8.1–M8.3): golpes del jugador con su arma o puños, daño, empuje, desgaste y restos; luego el saco y los restos avanzan. */
   private stepCombat(inputs: Map<PlayerId, PlayerInputFrame>): void {
     for (const p of this.state.players) {
+      if (p.koS > 0) continue;
       const input = inputs.get(p.id) ?? emptyInputFrame();
       const held = handItem(p.inventory);
       const isWeapon = held !== null && ITEM_DEFS[held.defId].type === 'weapon';
@@ -376,6 +395,78 @@ export class Simulation {
     }
     if (this.state.dummy) stepDummy(this.state.dummy, DT);
     stepDebris(this.state.debris, (frame) => (frame === 'deck' ? SHIP_SHAPE.deckY : 0), DT);
+    this.stepEnemies();
+  }
+
+  /** Enemigos despiertos (M9): sus pasos, mordiscos y golpes al jugador; y la salud de cada jugador (M9.4). */
+  private stepEnemies(): void {
+    const targets = this.state.players.filter((p) => p.frame === 'world' && p.koS <= 0);
+    this.navBudget.reset();
+    const awake = awakeEnemies(this.state.enemies, targets.map((p) => ({ x: p.worldPos.x, z: p.worldPos.z })));
+    for (const e of awake) {
+      const field = this.islandFields[e.islandIndex]!;
+      const near = this.nearestTo(e, targets);
+      const ctx: EnemyCtx = {
+        dt: DT,
+        grid: this.navGrids[e.islandIndex]!,
+        budget: this.navBudget,
+        player: near ? { x: near.worldPos.x, z: near.worldPos.z } : null,
+        heightAt: (x, z) => sampleIslandHeight(field, x, z),
+        // Atasco: el teletransporte invisible solo si ningún jugador está cerca (aproximación de "nadie mira").
+        canTeleport: targets.every((p) => Math.hypot(p.worldPos.x - e.pos.x, p.worldPos.z - e.pos.z) > TUNING.enemies.teleportUnseenM),
+      };
+      if (e.kind === 'serpent') {
+        if (stepSnake(e, ctx).bite && near) this.hurt(near, 'serpent', TUNING.enemies.serpent.biteDmg);
+      } else {
+        const r = stepSkeleton(e, ctx);
+        if (r.strike && near) this.hurt(near, 'skeleton', TUNING.enemies.skeleton.hitDmg);
+      }
+    }
+    for (const p of this.state.players) {
+      if (stepHealth(p, DT).respawn) this.respawn(p);
+    }
+  }
+
+  /** Jugador en el mundo más cercano a un enemigo, o null. */
+  private nearestTo(e: Enemy, players: readonly PlayerState[]): PlayerState | null {
+    let best: PlayerState | null = null;
+    let bestD = Infinity;
+    for (const p of players) {
+      const d = Math.hypot(p.worldPos.x - e.pos.x, p.worldPos.z - e.pos.z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Daño de un enemigo al jugador: evento PlayerHit y, si cae, PlayerKo y el objeto de la mano queda en el sitio. */
+  private hurt(p: PlayerState, enemyKind: 'serpent' | 'skeleton', dmg: number): void {
+    const r = hurtPlayer(p, dmg);
+    if (r.dealt > 0) this.combatBus.emit({ type: 'PlayerHit', enemyKind, damage: r.dealt, health: p.health });
+    if (!r.ko) return;
+    const sel = p.inventory.selected;
+    const held = p.inventory.slots[sel];
+    if (held) {
+      p.inventory.slots[sel] = null;
+      if (p.frame === 'deck') {
+        this.state.items.push(restingWorldItem(this.entityIds.create(), held, p.localPos.x, p.localPos.z, SHIP_SHAPE.deckY));
+      } else {
+        this.state.worldObjects.push({ id: this.entityIds.create(), item: held, pos: { ...p.worldPos }, vel: { x: 0, y: 0, z: 0 }, mode: 'air' });
+      }
+    }
+    this.combatBus.emit({ type: 'PlayerKo' });
+  }
+
+  /** Reaparición en cubierta con `respawnHp` (M9.4). */
+  private respawn(p: PlayerState): void {
+    const s = TUNING.player.spawnLocal;
+    this.playerSystem.place(p, { frame: 'deck', feet: { x: s.x, y: SHIP_SHAPE.deckY, z: s.z }, yaw: 0, pitch: 0 });
+    p.health = TUNING.player.respawnHp;
+    p.sinceHurtS = 0;
+    p.koS = 0;
+    this.combatBus.emit({ type: 'PlayerRespawn' });
   }
 
   /** Objetivos golpeables del marco del jugador: el saco en cubierta, o los objetos sueltos en el mar. */
@@ -384,11 +475,17 @@ export class Simulation {
       const d = this.state.dummy;
       return d ? [{ id: d.id, center: dummyCenter(d), radiusM: TUNING.combat.dummyRadiusM }] : [];
     }
-    return this.state.worldObjects.map((o) => ({
-      id: o.id,
-      center: { ...o.pos },
-      radiusM: TUNING.combat.looseObjectRadiusM,
-    }));
+    const enemies = this.state.enemies
+      .filter((e) => e.phase !== 'dead')
+      .map((e) => ({ id: e.id, center: { x: e.pos.x, y: e.pos.y + TUNING.enemies.bodyCenterM, z: e.pos.z }, radiusM: TUNING.enemies.bodyRadiusM }));
+    return [
+      ...this.state.worldObjects.map((o) => ({
+        id: o.id,
+        center: { ...o.pos },
+        radiusM: TUNING.combat.looseObjectRadiusM,
+      })),
+      ...enemies,
+    ];
   }
 
   /** Aplica un golpe: daño y empuje al objetivo, restos, desgaste del arma en la mano y el evento MeleeHit. */
@@ -401,7 +498,7 @@ export class Simulation {
     let damage = 0;
     let dead = false;
     let stunned = false;
-    let targetKind: 'dummy' | 'object' = 'object';
+    let targetKind: 'dummy' | 'object' | 'enemy' = 'object';
     const d = this.state.dummy;
     if (d && h.targetId === d.id) {
       targetKind = 'dummy';
@@ -410,6 +507,29 @@ export class Simulation {
       dead = r.dead;
       stunned = r.stunned;
       kickDummy(d, r.impulse);
+    } else if (this.state.enemies.some((q) => q.id === h.targetId)) {
+      // Enemigo (M9.2): daño con el sistema de M8, aturdimiento, muerte y huesos (M9.3).
+      targetKind = 'enemy';
+      const en = this.state.enemies.find((q) => q.id === h.targetId) as Enemy;
+      const r = hitEnemy(en, weapon, h.dirH, this.enemyRng);
+      damage = r.damage;
+      dead = r.dead;
+      stunned = r.stunned;
+      this.combatBus.emit({
+        type: 'EnemyHit',
+        enemyId: en.id,
+        enemyKind: en.kind,
+        damage,
+        dead,
+        stunned,
+        point: { ...h.point },
+      });
+      if (dead) {
+        this.combatBus.emit({ type: 'EnemyKilled', enemyId: en.id, enemyKind: en.kind });
+        if (en.kind === 'skeleton') {
+          spawnBones(this.state.debris, this.enemyRng, en.pos, 'world', () => this.entityIds.create(), TUNING.enemies.skeleton.bones);
+        }
+      }
     } else {
       // Los objetos sueltos no tienen vida (deviación M8.3): reciben el empuje y salen volando.
       const o = this.state.worldObjects.find((q) => q.id === h.targetId);
@@ -478,6 +598,9 @@ export class Simulation {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    // Los enemigos no tienen mundo Rapier: al liberar la sim se sueltan sus listas y rejillas (M9.4).
+    this.state.enemies = [];
+    this.state.debris = [];
     this.deck.dispose();
     this.physics.dispose();
   }

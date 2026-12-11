@@ -46,6 +46,8 @@ function player(over: Partial<PlayerState> = {}): PlayerState {
     throwHeld: false,
     work: null,
     health: TUNING.player.healthMax,
+    sinceHurtS: 0,
+    koS: 0,
     consumeHeld: false,
     drunkS: 0,
     useWork: null,

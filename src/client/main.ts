@@ -546,6 +546,9 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     primary(on: boolean) {
       local.onMouseButton(0, on);
     },
+    setTime(timeS: number) {
+      sim.setTime(timeS);
+    },
     spawnEnemy(kind: 'serpent' | 'skeleton', distM: number) {
       return sim.spawnEnemyNearPlayer(kind, LOCAL_PLAYER_ID, distM);
     },

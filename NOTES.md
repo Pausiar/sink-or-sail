@@ -762,3 +762,55 @@ No hecho: (1) fallo (b) de fondeo; (2) comprobar el punto (-91, -971) con el con
   e2e en esta ronda.
 - No hecho: fondeo a barlovento con bordos reales (la navegación con viento variable), elección de otra isla, prueba de
   retirada del esqueleto, ajuste de números §2.6 (no hay causa demostrada).
+
+## M10.1–M10.3 — Director, tiburones y kraken (sim)
+
+Estado: implementado en sim y verde en tests; no hay captura (M10.4) ni balance (M10.5). Sin commit.
+
+Archivos nuevos: `src/sim/director/director.ts`, `src/sim/director/seaThreats.ts`, `src/sim/enemies/shark.ts`,
+`src/sim/enemies/kraken.ts`, `tests/unit/{director,shark,kraken,seaThreats}.test.ts`. Cambios: `src/sim/simulation.ts`
+(director, amenazas, tormenta en viento y olas, `setTime`), `src/sim/world/weather.ts` (`stormAvoid`), `src/sim/ship/shipSystem.ts`
+(viento de tormenta, segundo parámetro de Weather), `src/sim/core/events.ts` y `state.ts` (eventos y campos nuevos),
+`src/shared/tuning.ts` (bloques `director`, `shark`, `kraken`), `src/client/testHooks.ts` + `main.ts` (`setTime`).
+
+Decisiones (no estaban fijadas en el plan):
+- La tirada del kraken (stream `director`) se hace al crear la partida, no a t = 720 s, para que el calendario de tormentas
+  pueda evitar la ventana ±60 s. La aparición sigue a 720 s; el aviso dura 20 s; el kraken llega a 740 s.
+- Tormentas que tocan la ventana [660, 780] se desplazan a 781 s (misma duración). Es el único cambio al calendario de M3.1,
+  y solo con kraken.
+- Tormenta activa: el viento es al menos `windSpeed` de la tormenta y las olas se multiplican por `waveScale` (2,8).
+  Antes solo afectaba a la inundación. Con `setWeather(0, …)` las olas siguen a cero.
+- Tiburón: ronda a 12 m a 3 m/s; embestida a 6 m/s; pausa de 3 s entre embestidas de un mismo ataque (`regroupS`, nuevo en
+  tuning); se va 90 s tras la última; huye 60 s tras 10 de daño; muerde 18 cada 2 s a nadadores a 2 m. Stream `shark`
+  para el agujero y los ángulos de aparición (no es `director`).
+- Kraken: los tentáculos salen en z = −3, −1, 1, 3 y lados alternados; al alzarse, el centro de la hitbox sube `liftM`/2 (0,7 m); golpe = agujero grande bajo flotación (la ranura libre más cercana) y −10 de estructura. Enfriamiento inicial
+  aleatorio para que no golpeen a la vez. Retirada: 2 tentáculos a 0 HP o 80 s desde su llegada.
+- Golpes a tentáculos desde cubierta (su hitbox es local al barco, igual que el objetivo de cubierta). Golpes a tiburones
+  solo desde el agua (centro en mundo).
+
+Números (medidos con los scripts de la sesión y con los tests):
+- Kraken: 49,7 % sobre 1000 semillas (criterio 50 ±3 %). Tormentas que solapan la ventana: 0 en 497 semillas con kraken.
+- Kraken ignorado 80 s, 30 semillas: 10–12 golpes, media 11,03 (criterio 10–14).
+- Aviso: todos los golpes van precedidos de un aviso de 1,2 s en el mismo tentáculo (test sobre 30 semillas).
+- Máximo 2 tentáculos alzados a la vez; hitbox siempre fuera de la cubierta (test).
+- Tiburón: 34,35 % de agujeros en 2000 embestidas (criterio 35 ±3 %). Máx. 3 embestidas por ataque (test). Nunca a < 150 m
+  del borde de una isla (test con 40 barcos cerca de isla; se rechaza el movimiento que entraría).
+- Tick de sim con kraken y 3 tiburones activos: 0,176 ms medio (3600 ticks).
+- Sailor (30 semillas, con amenazas y tormenta activas): 13/30 (43,3 %), tiempo medio 15,85 min. Antes 27/30 (19,78 min).
+  Las derrotas por casco caen en 13,3–13,6 min: 14 de las 16 semillas con kraken de 1–30 terminan así (el sailor no se
+  defiende del kraken; es el "ignorado → derrota casi segura" del plan). Tres hundimientos en semillas sin kraken (8, 17,
+  30): no investigados; probablemente la tormenta (viento y olas ×2,8). Por verificar en M10.5.
+- Explorer no se ha vuelto a medir con amenazas activas.
+
+Defectos plantados (revertidos, md5 y tests verdes tras restaurar):
+1. Probabilidad del kraken 30 % en vez de 50 %: fallan 2 pruebas de director (50 % y ventana de tormenta).
+2. Aviso del tentáculo 0,5 s en vez de 1,2 s: fallan 2 pruebas de kraken (aviso y regla del explorador).
+
+Tests del criterio que no cubren lo que dice el plan:
+- "Un bot que golpea al tentáculo con remo recibe ≤ 6 golpes": la prueba usa un golpeador scripted (remo de 14 cada 1 s
+  sobre el tentáculo alzado más cercano). Ningún bot real pelea contra el kraken todavía.
+- "Tiburón huye con ≥ 10": probado en el módulo (damageShark). No hay prueba de integración con un golpe melee real a un
+  tiburón desde el agua.
+
+No hecho: M10.4 (vistas, capturas `captures/M10/`), M10.5 (balance del explorador con todo activado), lluvia y rayos,
+"golpes de mar" más allá de la ola ×2,8, y la lógica de pelea del bot contra el kraken.

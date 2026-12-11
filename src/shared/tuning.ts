@@ -714,4 +714,68 @@ export const TUNING = {
       recomposeNearM: 25,
     },
   },
+  /** Director (PLAN.md M10.1): kraken a t = 720 s (50 %, stream 'director'), ritmo de tiburones (§2.6) y tormentas. */
+  director: {
+    krakenTimeS: 720,
+    krakenChance: 0.5,
+    /** Aviso del kraken antes de llegar al barco (s): burbujas, música y mar oscurecido. */
+    krakenWarnS: 20,
+    /** Ninguna tormenta puede empezar ni acabar dentro de ±guardS de la aparición del kraken. */
+    krakenGuardS: 60,
+    /** Primer intento de ataque de tiburón (min 3 = 180 s) y separación entre intentos (s). */
+    sharkFirstMinS: 180,
+    sharkIntervalMinS: 70,
+    sharkIntervalMaxS: 120,
+    /** Intentos de ataque pregenerados por partida (1 h de juego sobra con la separación mínima). */
+    sharkScheduleCount: 60,
+  },
+  /** Tiburón (PLAN.md §2.6 y M10.2). Movimiento en el plano del agua, sin Rapier. Decisiones marcadas. */
+  shark: {
+    hp: 40,
+    /** Círculo alrededor del barco (m) y velocidad de ronda (m/s). */
+    circleRadiusM: 12,
+    circleSpeedMs: 3,
+    chargeSpeedMs: 6,
+    /** Distancia al centro del barco (m) a la que cuenta como embestida. */
+    ramReachM: 4,
+    maxRamsPerAttack: 3,
+    /** Pausa (s) entre dos embestidas del mismo ataque, rondando (decisión). */
+    regroupS: 3,
+    /** Probabilidad de agujero pequeño bajo flotación por embestida, y estructura que resta. */
+    holeChance: 0.35,
+    ramStructureDmg: 2,
+    /** Mordisco a nadadores: daño y cadencia (s), alcance (m). */
+    biteDmg: 18,
+    biteIntervalS: 2,
+    biteReachM: 2,
+    /** Huye al recibir al menos fleeDmg, durante fleeS (s). */
+    fleeDmg: 10,
+    fleeS: 60,
+    /** Se va tras una tanda de embestidas durante leaveS (s), y nunca entra a menos de islandMinM de una isla. */
+    leaveS: 90,
+    islandMinM: 150,
+    /** Aparece a spawnDistM del barco, en mar abierto. */
+    spawnDistM: 200,
+    maxActive: 3,
+  },
+  /** Kraken (PLAN.md §2.6 y M10.3). Tentáculos en el espacio local del barco; decisiones marcadas. */
+  kraken: {
+    tentacles: 4,
+    maxActive: 2,
+    hp: 40,
+    /** Cadencia de golpe de cada tentáculo (s, uniforme en [min, max]) y aviso antes de golpear (s). */
+    strikeIntervalMinS: 10,
+    strikeIntervalMaxS: 14,
+    warnS: 1.2,
+    /** Tras golpear, el tentáculo se oculta esta cantidad de segundos (decisión). */
+    retractS: 1,
+    /** Estructura que resta un golpe (y agujero grande bajo flotación). */
+    strikeStructureDmg: 10,
+    /** Se retira con este número de tentáculos a 0 HP, o tras retreatS desde que llegó (s). */
+    retreatDeadCount: 2,
+    retreatS: 80,
+    /** Tentáculo: altura de la punta sobre la cubierta al alzarse (m) y separación lateral fuera del casco (m). */
+    liftM: 1.4,
+    outsideM: 0.6,
+  },
 } as const;

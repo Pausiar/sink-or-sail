@@ -3,6 +3,8 @@ import { TUNING } from '../../shared/tuning';
 import type { ItemDefId } from '../items/itemDefs';
 import type { ItemRoll } from '../items/lootTables';
 import type { Enemy } from '../enemies/enemyCommon';
+import type { Shark } from '../enemies/shark';
+import type { Kraken } from '../enemies/kraken';
 
 /** Fase de la partida (PLAN.md §1.4): 'playing' hasta la victoria o la derrota (M6.5). */
 export type GamePhase = 'playing' | 'won' | 'lost';
@@ -217,6 +219,12 @@ export interface GameState {
   dummy: DummyState | null;
   /** Enemigos de isla de todas las islas (M9): vivos, dormidos o muertos (ver spawner.ts). */
   enemies: Enemy[];
+  /** Tiburones en el mar (PLAN.md M10.2). */
+  sharks: Shark[];
+  /** Kraken en el barco, o null (PLAN.md M10.3). */
+  kraken: Kraken | null;
+  /** Instante (s) en que el kraken llega al barco tras su aviso, o null (PLAN.md M10.3). */
+  krakenArriveS: number | null;
   /** Restos de los golpes (astillas, huesos), en el pool (M8.3). */
   debris: DebrisState[];
 }
@@ -260,6 +268,9 @@ export function createInitialState(seed: number): GameState {
     chests: [],
     dummy: null,
     enemies: [],
+    sharks: [],
+    kraken: null,
+    krakenArriveS: null,
     debris: [],
   };
 }

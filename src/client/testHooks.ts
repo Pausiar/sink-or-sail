@@ -89,6 +89,8 @@ export interface GameHooks {
   fx(): { readonly hits: number; readonly misses: number; readonly log: readonly FxRecord[] };
   /** Coloca un enemigo (solo pruebas, M9.5) a distM metros por delante del jugador local; devuelve su id. */
   spawnEnemy(kind: 'serpent' | 'skeleton', distM: number): number;
+  /** Avanza el director hasta t segundos sin física (M10.1): ataques de tiburón, aviso y llegada del kraken. */
+  setTime(timeS: number): void;
   /** Vistas de enemigos dibujadas en el último frame, y golpes recibidos por el jugador local (M9.5). */
   enemyStats(): {
     readonly skeletons: number;

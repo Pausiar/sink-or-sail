@@ -148,7 +148,7 @@ export interface MeleeHitEvent extends EventBase {
 export interface EnemyHitEvent extends EventBase {
   readonly type: 'EnemyHit';
   readonly enemyId: number;
-  readonly enemyKind: 'serpent' | 'skeleton';
+  readonly enemyKind: 'serpent' | 'skeleton' | 'shark' | 'kraken';
   readonly damage: number;
   readonly dead: boolean;
   readonly stunned: boolean;
@@ -159,13 +159,13 @@ export interface EnemyHitEvent extends EventBase {
 export interface EnemyKilledEvent extends EventBase {
   readonly type: 'EnemyKilled';
   readonly enemyId: number;
-  readonly enemyKind: 'serpent' | 'skeleton';
+  readonly enemyKind: 'serpent' | 'skeleton' | 'shark' | 'kraken';
 }
 
 /** Un enemigo golpea al jugador (PLAN.md M9.4). */
 export interface PlayerHitEvent extends EventBase {
   readonly type: 'PlayerHit';
-  readonly enemyKind: 'serpent' | 'skeleton';
+  readonly enemyKind: 'serpent' | 'skeleton' | 'shark';
   readonly damage: number;
   readonly health: number;
 }
@@ -180,12 +180,59 @@ export interface PlayerRespawnEvent extends EventBase {
   readonly type: 'PlayerRespawn';
 }
 
-/** Eventos de combate (PLAN.md M8.2, M9). */
+/** El kraken avisa de su llegada (PLAN.md M10.3): burbujas, música y mar oscurecido. */
+export interface KrakenWarningEvent extends EventBase {
+  readonly type: 'KrakenWarning';
+  readonly arriveS: number;
+}
+
+/** Un tentáculo se alza sobre la borda para golpear en 1,2 s (aviso). */
+export interface TentacleWarnEvent extends EventBase {
+  readonly type: 'TentacleWarn';
+  readonly tentacleId: number;
+  readonly side: 1 | -1;
+  readonly z: number;
+}
+
+/** Golpe de tentáculo: agujero grande bajo flotación (o, sin ranura, el doble de daño) y −10 de estructura. */
+export interface TentacleStrikeEvent extends EventBase {
+  readonly type: 'TentacleStrike';
+  readonly tentacleId: number;
+  readonly side: 1 | -1;
+  readonly z: number;
+  readonly structure: number;
+}
+
+/** El kraken se retira (2 tentáculos a 0 HP o 80 s). */
+export interface KrakenRetreatEvent extends EventBase {
+  readonly type: 'KrakenRetreat';
+}
+
+/** Embestida de tiburón al barco; hole indica si abrió un agujero pequeño bajo flotación (PLAN.md M10.2). */
+export interface SharkRamEvent extends EventBase {
+  readonly type: 'SharkRam';
+  readonly sharkId: number;
+  readonly hole: boolean;
+}
+
+/** Un tiburón herido de ≥ 10 se aleja (PLAN.md M10.2). */
+export interface SharkFleeEvent extends EventBase {
+  readonly type: 'SharkFlee';
+  readonly sharkId: number;
+}
+
+/** Eventos de combate (PLAN.md M8.2, M9, M10). */
 export type CombatEvent =
   | MeleeHitEvent
   | EnemyHitEvent
   | EnemyKilledEvent
   | PlayerHitEvent
   | PlayerKoEvent
-  | PlayerRespawnEvent;
+  | PlayerRespawnEvent
+  | KrakenWarningEvent
+  | TentacleWarnEvent
+  | TentacleStrikeEvent
+  | KrakenRetreatEvent
+  | SharkRamEvent
+  | SharkFleeEvent;
 

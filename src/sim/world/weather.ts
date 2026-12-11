@@ -21,6 +21,8 @@ const MAX_TURN_RATE_RAD_S = W.maxTurnRateDegPerS * DEG;
 /** Opciones de creación. courseToPortRad es el rumbo directo al puerto (mismo convenio que dirRad). */
 export interface WeatherOptions {
   courseToPortRad: number;
+  /** Intervalo sin tormentas (M10.1: ±60 s del kraken). Sin él, el calendario es el de M3.1. */
+  stormAvoid?: { readonly fromS: number; readonly toS: number } | null;
 }
 
 /** Viento instantáneo: dirRad hacia donde sopla (radianes sobre (x, z)); speed en m/s con ráfagas. */
@@ -53,18 +55,18 @@ export class Weather {
   private gustStartS = 0;
   private gustPeriodS: number;
 
-  private constructor(seed: number, courseToPortRad: number) {
+  private constructor(seed: number, courseToPortRad: number, stormAvoid: WeatherOptions['stormAvoid']) {
     this.rng = new RngStreams(seed).stream(STREAM_NAME);
     this.baseDirRad = drawBaseDirection(this.rng, courseToPortRad);
     this.baseSpeed = this.rng.range(W.baseSpeedMinMs, W.baseSpeedMaxMs);
-    this.storms = buildStormCalendar(this.rng);
+    this.storms = buildStormCalendar(this.rng, stormAvoid ?? null);
     this.gustPeriodS = this.rng.range(W.gustPeriodMinS, W.gustPeriodMaxS);
   }
 
   /** Crea el viento de una partida a partir de su semilla. */
   static create(seed: number, opts: WeatherOptions): Weather {
     if (!Number.isFinite(opts.courseToPortRad)) throw new Error('Weather.create: courseToPortRad no válido');
-    return new Weather(seed, opts.courseToPortRad);
+    return new Weather(seed, opts.courseToPortRad, opts.stormAvoid ?? null);
   }
 
   /** Calendario de tormentas generado al crear, ordenado por inicio. */
@@ -147,7 +149,7 @@ function overlaps(a: Storm, b: Storm): boolean {
 }
 
 /** Una tormenta garantizada y, con probabilidad secondStormChance, una segunda que no se solape. */
-function buildStormCalendar(rng: Rng): Storm[] {
+function buildStormCalendar(rng: Rng, avoid: WeatherOptions['stormAvoid']): Storm[] {
   const storms: Storm[] = [drawStorm(rng)];
   if (rng.chance(S.secondStormChance)) {
     for (let i = 0; i < S.placementAttempts; i++) {
@@ -158,5 +160,22 @@ function buildStormCalendar(rng: Rng): Storm[] {
       }
     }
   }
-  return storms.sort((a, b) => a.startS - b.startS);
+  return avoid ? moveOutOf(storms, avoid) : storms.sort((a, b) => a.startS - b.startS);
+}
+
+/**
+ * Desplaza las tormentas que tocan el intervalo prohibido a justo después de él (sin cambiar su duración ni el
+ * orden de las draws del stream). Si al desplazarse se solapan entre ellas, la segunda empieza al acabar la primera.
+ */
+function moveOutOf(storms: readonly Storm[], avoid: { readonly fromS: number; readonly toS: number }): Storm[] {
+  const sorted = [...storms].sort((a, b) => a.startS - b.startS);
+  const out: Storm[] = [];
+  for (const s of sorted) {
+    let startS = s.startS;
+    if (startS < avoid.toS && startS + s.durationS > avoid.fromS) startS = avoid.toS + 1;
+    const prev = out[out.length - 1];
+    if (prev && startS < prev.startS + prev.durationS) startS = prev.startS + prev.durationS;
+    out.push({ ...s, startS });
+  }
+  return out;
 }

@@ -72,6 +72,7 @@ function horizontalUnit(v: Vec3, fallback: Vec3): Vec3 {
 export class ShipSystem {
   private readonly weather: Weather;
   private windOverride: WindState | null = null;
+  private stormWindMs: number | null = null;
   private wind: WindState;
   private hoistSteps = 0;
   private readonly maxHoistSteps = Math.round(1 / TUNING.sail.hoistStep);
@@ -81,10 +82,15 @@ export class ShipSystem {
   /** Última salida de la vela (diagnóstico para el estado y la vista, M3.6). */
   private lastSail = { awaRad: 0, awsMs: 0, forceN: 0 };
 
-  constructor(seed: number, bus: EventBus<AnchorEvent>, courseToPortRad: number) {
+  constructor(seed: number, bus: EventBus<AnchorEvent>, courseToPortRad: number, stormAvoid: { fromS: number; toS: number } | null = null) {
     this.bus = bus;
-    this.weather = Weather.create(seed, { courseToPortRad });
+    this.weather = Weather.create(seed, { courseToPortRad, stormAvoid });
     this.wind = this.weather.wind();
+  }
+
+  /** Viento de tormenta (M10.1): mientras dura, la fuerza no baja de `speed` (m/s). null = sin tormenta. */
+  setStormWind(speed: number | null): void {
+    this.stormWindMs = speed;
   }
 
   /**
@@ -102,7 +108,10 @@ export class ShipSystem {
   /** Avanza el viento `dt` segundos. Se llama una vez por tick, antes de los sistemas del barco. */
   advanceWind(dt: number): void {
     this.weather.step(dt);
-    if (!this.windOverride) this.wind = this.weather.wind();
+    if (!this.windOverride) {
+      const w = this.weather.wind();
+      this.wind = this.stormWindMs !== null && w.speed < this.stormWindMs ? { dirRad: w.dirRad, speed: this.stormWindMs } : w;
+    }
   }
 
   /** Izado actual de la vela (0..1). */

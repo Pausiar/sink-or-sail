@@ -48,6 +48,8 @@ import { spawnBones } from './combat/debris';
 import { buildNavGrid, nearestWalkable, NavBudget, type NavGrid } from './enemies/islandNav';
 import { awakeEnemies, createEnemies } from './enemies/spawner';
 import { hitEnemy, makeEnemy, type Enemy, type EnemyCtx } from './enemies/enemyCommon';
+import { Director } from './director/director';
+import { applyDirectorEvents, damageThreat, sharkTargets, stepThreats, tentacleTargets, type ThreatDeps } from './director/seaThreats';
 import { stepSnake } from './enemies/snake';
 import { stepSkeleton } from './enemies/skeleton';
 import { hurtPlayer, stepHealth } from './player/health';
@@ -123,6 +125,9 @@ export class Simulation {
   private readonly combatRng: Rng;
   /** Enemigos (M9): stream 'enemies' (recomposición del esqueleto), presupuesto de A* por tick y rejillas por isla. */
   private readonly enemyRng: Rng;
+  /** Director (PLAN.md M10.1): kraken, ritmo de tiburones y tormentas; y los callbacks de las amenazas (M10.2–M10.3). */
+  private readonly director: Director;
+  private readonly threatDeps: ThreatDeps;
   private readonly navBudget = new NavBudget();
   private readonly navGrids: NavGrid[];
   private readonly combatBus = new EventBus<CombatEvent>();
@@ -140,8 +145,10 @@ export class Simulation {
   private constructor(seed: number) {
     const worldSpec = generateWorld(seed);
     const course = courseToPortRad(worldSpec);
-    this.shipSystem = new ShipSystem(seed, this.bus, course);
-    this.stormCalendar = Weather.create(seed, { courseToPortRad: course });
+    this.director = Director.create(seed);
+    const stormAvoid = this.director.stormAvoidWindow();
+    this.shipSystem = new ShipSystem(seed, this.bus, course, stormAvoid);
+    this.stormCalendar = Weather.create(seed, { courseToPortRad: course, stormAvoid });
     this.state = {
       ...createInitialState(seed),
       spinAngle: 0,
@@ -161,6 +168,16 @@ export class Simulation {
     this.state.dummy = createDummy(this.entityIds.create());
     this.combatRng = new RngStreams(seed).stream('combat');
     this.enemyRng = new RngStreams(seed).stream('enemies');
+    this.threatDeps = {
+      sharkRng: new RngStreams(seed).stream('shark'),
+      krakenRng: new RngStreams(seed).stream('kraken'),
+      newId: () => this.entityIds.create(),
+      islands: worldSpec.islands.map((i) => ({ x: i.x, z: i.z, r: i.r })),
+      waterY: (x, z) => waterHeightWorld(this.seaEnv(), x, z),
+      emitCombat: (e) => this.combatBus.emit(e),
+      emitHull: (e) => this.hullBus.emit(e),
+      bite: (p, dmg) => this.hurt(p, 'shark', dmg),
+    };
     // Enemigos (M9.4): uno por spawn de cada isla, dormidos hasta que un jugador se acerca. Rejillas de navegación por isla.
     this.navGrids = this.islandFields.map((f) => buildNavGrid(f));
     this.state.enemies = createEnemies(worldSpec, this.islandFields, (i) => this.navGrids[i]!, () => this.entityIds.create());
@@ -285,6 +302,9 @@ export class Simulation {
     this.state.tick += 1;
     this.state.timeS = this.state.tick * DT;
     spinnerSystem(this.state, DT);
+    // Tormenta del calendario (M10.1): viento de tormenta y olas ×waveScale mientras dura.
+    const storm = this.stormCalendar.stormAt(this.state.timeS);
+    this.shipSystem.setStormWind(storm ? storm.windSpeed : null);
     this.shipSystem.advanceWind(DT);
     // Agua de la bodega antes de los objetos y el achique: si cambia, la masa del barco se actualiza (M6.4).
     const floodBefore = this.state.hull.floodL;
@@ -321,7 +341,7 @@ export class Simulation {
       for (const e of stepRepair(p, inputs.get(p.id) ?? emptyInputFrame(), hull)) this.hullBus.emit(e);
     }
     if (this.ship && hull.floodL !== floodBefore) this.ship.setExtraMassKg(floodMassKg(hull.floodL));
-    const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
+    const env = this.seaEnv();
     if (this.ship) {
       this.ship.applyHydrodynamics((x, z) => waterHeightWorld(env, x, z));
       // Sin modo de depuración, las entradas directas no llegan al barco: solo mandan los puestos.
@@ -422,6 +442,8 @@ export class Simulation {
     }
     if (this.state.dummy) stepDummy(this.state.dummy, DT);
     stepDebris(this.state.debris, (frame) => (frame === 'deck' ? SHIP_SHAPE.deckY : 0), DT);
+    applyDirectorEvents(this.state, this.director.advanceTo(this.state.timeS), this.threatDeps);
+    stepThreats(this.state, DT, this.threatDeps);
     this.stepEnemies();
   }
 
@@ -469,7 +491,7 @@ export class Simulation {
   }
 
   /** Daño de un enemigo al jugador: evento PlayerHit y, si cae, PlayerKo y el objeto de la mano queda en el sitio. */
-  private hurt(p: PlayerState, enemyKind: 'serpent' | 'skeleton', dmg: number): void {
+  private hurt(p: PlayerState, enemyKind: 'serpent' | 'skeleton' | 'shark', dmg: number): void {
     const r = hurtPlayer(p, dmg);
     if (r.dealt > 0) this.combatBus.emit({ type: 'PlayerHit', enemyKind, damage: r.dealt, health: p.health });
     if (!r.ko) return;
@@ -500,7 +522,7 @@ export class Simulation {
   private meleeTargets(p: PlayerState): MeleeTarget[] {
     if (p.frame === 'deck') {
       const d = this.state.dummy;
-      return d ? [{ id: d.id, center: dummyCenter(d), radiusM: TUNING.combat.dummyRadiusM }] : [];
+      return [...(d ? [{ id: d.id, center: dummyCenter(d), radiusM: TUNING.combat.dummyRadiusM }] : []), ...tentacleTargets(this.state)];
     }
     const enemies = this.state.enemies
       .filter((e) => e.phase !== 'dead')
@@ -512,7 +534,14 @@ export class Simulation {
         radiusM: TUNING.combat.looseObjectRadiusM,
       })),
       ...enemies,
+      ...sharkTargets(this.state, (x, z) => waterHeightWorld(this.seaEnv(), x, z)),
     ];
+  }
+
+  /** Entorno del mar en este instante: la altura de las olas sube ×waveScale de la tormenta mientras dura (M10.1). */
+  private seaEnv(): { timeS: number; waveScale: number; windDir: number } {
+    const storm = this.stormCalendar.stormAt(this.state.timeS);
+    return { timeS: this.state.timeS, waveScale: this.state.waveScale * (storm ? storm.waveScale : 1), windDir: this.state.windDir };
   }
 
   /** Aplica un golpe: daño y empuje al objetivo, restos, desgaste del arma en la mano y el evento MeleeHit. */
@@ -557,6 +586,9 @@ export class Simulation {
           spawnBones(this.state.debris, this.enemyRng, en.pos, 'world', () => this.entityIds.create(), TUNING.enemies.skeleton.bones);
         }
       }
+    } else if (damageThreat(this.state, h.targetId, weapon.damage, h.point, this.threatDeps)) {
+      // Tiburón o tentáculo (M10.2–M10.3): el daño y la muerte los emite damageThreat.
+      targetKind = 'enemy';
     } else {
       // Los objetos sueltos no tienen vida (deviación M8.3): reciben el empuje y salen volando.
       const o = this.state.worldObjects.find((q) => q.id === h.targetId);
@@ -608,8 +640,28 @@ export class Simulation {
     for (const f of this.islandFields) {
       if (Math.hypot(x - f.x, z - f.z) <= f.r) return { y: sampleIslandHeight(f, x, z), land: true };
     }
-    const env = { timeS: this.state.timeS, waveScale: this.state.waveScale, windDir: this.state.windDir };
+    const env = this.seaEnv();
     return { y: waterHeightWorld(env, x, z), land: false };
+  }
+
+  /** Director de la partida (M10.1): la tirada del kraken y el calendario de tiburones. */
+  getDirector(): Director {
+    this.assertAlive('getDirector');
+    return this.director;
+  }
+
+  /**
+   * Avanza el reloj de la partida hasta timeS sin física (pruebas, M10.1 `__game.setTime`): el director dispara sus
+   * eventos (ataques, aparición del kraken) y las amenazas se actualizan con dt = 0.
+   */
+  setTime(timeS: number): void {
+    this.assertAlive('setTime');
+    if (!(timeS >= this.state.timeS)) throw new Error('setTime: el tiempo no puede retroceder');
+    // El tiempo de la sim es tick × DT: se fija el tick más cercano para que el siguiente paso no retroceda.
+    this.state.tick = Math.round(timeS / DT);
+    this.state.timeS = this.state.tick * DT;
+    applyDirectorEvents(this.state, this.director.advanceTo(this.state.timeS), this.threatDeps);
+    stepThreats(this.state, 0, this.threatDeps);
   }
 
   /** Estado actual (referencia viva, no una copia). */

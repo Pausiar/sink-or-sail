@@ -493,3 +493,39 @@ Gates (código final): typecheck OK; purity OK; vitest 42 archivos, 393 pruebas 
 
 Pendiente: el nado de vuelta pegado a la costa o al casco (11 semillas) y la navegación a fondeos a barlovento (7
 semillas sin visitas). Hasta resolverlo no se cumple el criterio 20–28 min.
+
+## M8.1–M8.3 Combate cuerpo a cuerpo, daño y saco de práctica (PLAN.md §2.7)
+
+Qué hay: `src/sim/combat/weapons.ts` (datos del arma desde `itemDefs`, tiempos del swing en ticks), `melee.ts`
+(máquina idle→windup→active→recover y barrido de una esfera en un arco frente a la mirada), `damage.ts` (daño,
+empuje, aturdimiento con el stream 'combat' y desgaste de la guitarra), `debris.ts` (restos en un pool de 40, vida
+20 s, gravedad) y `items/dummy.ts` (saco en cubierta, balanceo amortiguado, vida infinita). La sim los conecta en
+`Simulation.step` (tras los jugadores) y emite `MeleeHit` por `drainEvents`. El botón izquierdo (primario) llega por
+`InputFrame.primary` (cliente: `localInput.ts` lo mapea; único cambio en `src/client`).
+
+Desviaciones respecto al plan:
+- Sin consulta de forma de Rapier para el golpe: el saco y los objetos sueltos no son cuerpos de Rapier (el saco vive
+  en el marco de cubierta, fuera del mundo físico), así que el barrido es geométrico (esfera a lo largo del arco).
+- No se emiten `EnemyHit`/`PlayerHit`: aún no hay enemigos ni jugadores golpeables (M9). Se emite `MeleeHit`.
+- Los objetos sueltos del mar no tienen vida: reciben el empuje (`pushMs`) y pasan a `air`; no se rompen ni dan
+  daño (`damage` 0 en el evento).
+- El ancla (`carrySpeedFactor`, −25 % de velocidad) no está implementada.
+- No hay barriles en el mundo; no se prueba el golpe contra ellos.
+- Restos en el mar caen hasta y=0 (no hasta la superficie del agua real).
+- `registerWeaponHit` cuenta golpes en cualquier arma en la mano (los puños no tienen objeto); solo la guitarra se rompe.
+
+Tests (`tests/unit/melee.test.ts`, `tests/unit/damage.test.ts`): 27 pruebas. Remo a 2.0 m acierta y sartén no (y la
+sartén sí a 1.6 m); ventana activa en los ticks de `swingTiming`; un golpe por objetivo y swing; el remo hasta dos
+objetivos; mantener el botón no encadena swings; aturdimiento ~0.4 en 2000 tiradas; guitarra rota al 6.º golpe; 100
+golpes nunca pasan de 40 restos; expiración a 20 s; el saco vuelve y no pasa de `maxSwayM`; la sim entrega `MeleeHit`
+por `InputFrame` (remo acierta al saco, sartén no).
+
+Defectos plantados (revertidos, md5 verificado):
+- Alcance de la sartén +0.5 m en `melee.ts`: fallan "el remo alcanza… y la sartén no" y "el saco a 2.0 m no recibe
+  golpe" con la sartén.
+- Límite de restos +20 en `debris.ts`: falla "100 golpes no dejan nunca más de 40 restos".
+
+Hallazgo: `applyDamage` daba NaN con vida infinita (Infinity − Infinity); se corrigió acotando el daño a la vida.
+
+Gates: typecheck OK; purity OK (48 archivos); vitest 44 archivos, 420 pruebas OK; build OK; scene-audit exit 0.
+No hay commit ni push.

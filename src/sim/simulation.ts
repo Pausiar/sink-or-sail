@@ -4,8 +4,8 @@ import { WAVE_SCALE } from '../shared/waves';
 import type { PlayerId } from '../shared/types';
 import { DT } from './core/clock';
 import { EntityIds } from './core/entityIds';
-import { EventBus, type HullEvent, type RuleEvent } from './core/events';
-import { type GameState, createInitialState, hashState } from './core/state';
+import { EventBus, type CombatEvent, type HullEvent, type RuleEvent } from './core/events';
+import { type GameState, type PlayerState, createInitialState, hashState } from './core/state';
 import type { ShipContactEvent } from './core/events';
 import { applyShipContacts } from './ship/hull';
 import { floodMassKg, stepFlooding } from './ship/flooding';
@@ -39,9 +39,16 @@ import type { ItemDefId } from './items/itemDefs';
 import { SHIP_SHAPE } from './ship/shipShape';
 import { courseToPortRad, generateWorld, type WorldSpec } from './world/worldGen';
 import { WorldColliders, shipMotion } from './world/worldPhysics';
+import { MeleeSystem, type MeleeTarget } from './combat/melee';
+import { weaponStats, type WeaponStats } from './combat/weapons';
+import { applyDamage, registerWeaponHit } from './combat/damage';
+import { spawnDebris, stepDebris } from './combat/debris';
+import { createDummy, dummyCenter, kickDummy, stepDummy } from './items/dummy';
+import { handItem } from './player/inventory';
+import { ITEM_DEFS } from './items/itemDefs';
 
 /** Evento que sale de la simulación por `drainEvents` (PLAN.md §1.4). */
-export type SimEvent = AnchorEvent | ShipContactEvent | HullEvent | RuleEvent;
+export type SimEvent = AnchorEvent | ShipContactEvent | HullEvent | RuleEvent | CombatEvent;
 
 /** Cuaternión (x, y, z, w) de una rotación alrededor de +Y (rumbo). */
 function yawQuat(yawRad: number): { x: number; y: number; z: number; w: number } {
@@ -104,6 +111,10 @@ export class Simulation {
   /** Relieve de cada isla (M7.2) y stream 'loot' de la semilla (M7.2 y M7.3: tiradas de botín y de cofres). */
   private readonly islandFields: IslandField[];
   private readonly lootRng: Rng;
+  /** Golpes cuerpo a cuerpo (M8.1), su stream 'combat' (M8.2: aturdir) y el bus de sus eventos (MeleeHit). */
+  private readonly melee = new MeleeSystem();
+  private readonly combatRng: Rng;
+  private readonly combatBus = new EventBus<CombatEvent>();
   private ship: ShipBody | null = null;
   private readonly slots = new Map<PlayerId, PlayerSlot>();
   /**
@@ -135,6 +146,9 @@ export class Simulation {
     const loot = createIslandLoot(worldSpec, this.islandFields, this.lootRng, () => this.entityIds.create());
     this.state.worldObjects.push(...loot.objects);
     this.state.chests.push(...loot.chests);
+    // Saco de práctica en cubierta (M8.3): se crea después del botín para no cambiar los ids de la semilla.
+    this.state.dummy = createDummy(this.entityIds.create());
+    this.combatRng = new RngStreams(seed).stream('combat');
     this.worldColliders = new WorldColliders(this.physics, this.worldSpec);
     this.deck = DeckWorld.create();
     this.playerSystem = new PlayerSystem(this.deck, this.physics);
@@ -346,6 +360,85 @@ export class Simulation {
     for (const p of this.state.players) {
       this.playerSystem.step(p, inputs.get(p.id) ?? emptyInputFrame(), gravity, sea);
     }
+    this.stepCombat(inputs);
+  }
+
+  /** Combate (M8.1–M8.3): golpes del jugador con su arma o puños, daño, empuje, desgaste y restos; luego el saco y los restos avanzan. */
+  private stepCombat(inputs: Map<PlayerId, PlayerInputFrame>): void {
+    for (const p of this.state.players) {
+      const input = inputs.get(p.id) ?? emptyInputFrame();
+      const held = handItem(p.inventory);
+      const isWeapon = held !== null && ITEM_DEFS[held.defId].type === 'weapon';
+      const weapon = weaponStats(isWeapon && held ? held.defId : 'fists');
+      for (const h of this.melee.step(p, input, weapon, this.meleeTargets(p))) {
+        this.applyHit(p, isWeapon, weapon, h);
+      }
+    }
+    if (this.state.dummy) stepDummy(this.state.dummy, DT);
+    stepDebris(this.state.debris, (frame) => (frame === 'deck' ? SHIP_SHAPE.deckY : 0), DT);
+  }
+
+  /** Objetivos golpeables del marco del jugador: el saco en cubierta, o los objetos sueltos en el mar. */
+  private meleeTargets(p: PlayerState): MeleeTarget[] {
+    if (p.frame === 'deck') {
+      const d = this.state.dummy;
+      return d ? [{ id: d.id, center: dummyCenter(d), radiusM: TUNING.combat.dummyRadiusM }] : [];
+    }
+    return this.state.worldObjects.map((o) => ({
+      id: o.id,
+      center: { ...o.pos },
+      radiusM: TUNING.combat.looseObjectRadiusM,
+    }));
+  }
+
+  /** Aplica un golpe: daño y empuje al objetivo, restos, desgaste del arma en la mano y el evento MeleeHit. */
+  private applyHit(
+    p: PlayerState,
+    armed: boolean,
+    weapon: WeaponStats,
+    h: { targetId: number; point: { x: number; y: number; z: number }; dirH: { x: number; z: number } },
+  ): void {
+    let damage = 0;
+    let dead = false;
+    let stunned = false;
+    let targetKind: 'dummy' | 'object' = 'object';
+    const d = this.state.dummy;
+    if (d && h.targetId === d.id) {
+      targetKind = 'dummy';
+      const r = applyDamage(d, weapon, h.dirH, this.combatRng);
+      damage = r.damage;
+      dead = r.dead;
+      stunned = r.stunned;
+      kickDummy(d, r.impulse);
+    } else {
+      // Los objetos sueltos no tienen vida (deviación M8.3): reciben el empuje y salen volando.
+      const o = this.state.worldObjects.find((q) => q.id === h.targetId);
+      if (o) {
+        o.vel.x += h.dirH.x * weapon.pushMs;
+        o.vel.z += h.dirH.z * weapon.pushMs;
+        o.mode = 'air';
+      }
+    }
+    spawnDebris(this.state.debris, this.combatRng, h.point, p.frame, () => this.entityIds.create());
+    // Desgaste: el arma en la mano cuenta el golpe; si se rompe, la ranura pasa a lo que queda (guitarra → mástil).
+    let broke = false;
+    const held = armed ? handItem(p.inventory) : null;
+    if (held) {
+      const wear = registerWeaponHit(held, weapon);
+      p.inventory.slots[p.inventory.selected] = wear.item;
+      broke = wear.broke;
+    }
+    this.combatBus.emit({
+      type: 'MeleeHit',
+      targetKind,
+      targetId: h.targetId,
+      weaponId: weapon.id,
+      damage,
+      dead,
+      stunned,
+      broke,
+      point: { ...h.point },
+    });
   }
 
   /**
@@ -354,7 +447,13 @@ export class Simulation {
    */
   drainEvents(): SimEvent[] {
     this.assertAlive('drainEvents');
-    return [...this.bus.drain(), ...this.contactBus.drain(), ...this.hullBus.drain(), ...this.ruleBus.drain()];
+    return [
+      ...this.bus.drain(),
+      ...this.contactBus.drain(),
+      ...this.hullBus.drain(),
+      ...this.ruleBus.drain(),
+      ...this.combatBus.drain(),
+    ];
   }
 
   /** Superficie del mundo en (x, z): el relieve de la isla que cubre el punto, o el mar en otro caso (M7.2 y M7.3). */

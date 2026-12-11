@@ -126,3 +126,24 @@ export class EventBus<E extends EventBase = EventBase> {
     return events;
   }
 }
+
+/**
+ * Un golpe cuerpo a cuerpo acierta en un objetivo (PLAN.md M8.2). `targetKind` 'dummy' es el saco de práctica y
+ * 'object' un objeto suelto; los enemigos llegan en M9 (su evento `EnemyHit` se añade entonces).
+ */
+export interface MeleeHitEvent extends EventBase {
+  readonly type: 'MeleeHit';
+  readonly targetKind: 'dummy' | 'object';
+  readonly targetId: number;
+  readonly weaponId: string;
+  readonly damage: number;
+  readonly dead: boolean;
+  readonly stunned: boolean;
+  /** true si el arma se rompió con este golpe (guitarra). */
+  readonly broke: boolean;
+  readonly point: { readonly x: number; readonly y: number; readonly z: number };
+}
+
+/** Eventos de combate (PLAN.md M8.2). */
+export type CombatEvent = MeleeHitEvent;
+

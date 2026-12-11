@@ -16,6 +16,8 @@ const SLOT_CODES: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', '
 
 /** Botón derecho del ratón (event.button === 2): consumir (M7.3). */
 const RIGHT_BUTTON = 2;
+/** Botón izquierdo del ratón (event.button === 0): golpear con el arma o los puños (M8.1). */
+const LEFT_BUTTON = 0;
 
 export class LocalInput implements InputSource {
   /** Movimiento de ratón acumulado desde el último tick (píxeles). */
@@ -34,6 +36,9 @@ export class LocalInput implements InputSource {
   /** Botón derecho pulsado ahora (nivel) y pulsación que aún no se ha entregado (M7.3: consume). */
   private consumeLevel = false;
   private consumePending = false;
+  /** Botón izquierdo pulsado ahora (nivel) y pulsación pendiente (M8.1: golpe). */
+  private primaryLevel = false;
+  private primaryPending = false;
   private readonly bindings: DebugBindings;
 
   /** `held` devuelve los códigos de tecla (event.code) pulsados ahora mismo. */
@@ -56,10 +61,17 @@ export class LocalInput implements InputSource {
     this.mouseDy = 0;
     this.consumeLevel = false;
     this.consumePending = false;
+    this.primaryLevel = false;
+    this.primaryPending = false;
   }
 
-  /** Botón del ratón pulsado (down) o soltado. Solo el derecho cuenta, para consumir (M7.3). */
+  /** Botón del ratón pulsado (down) o soltado. El derecho consume (M7.3); el izquierdo golpea (M8.1). */
   onMouseButton(button: number, down: boolean): void {
+    if (button === LEFT_BUTTON) {
+      this.primaryLevel = down;
+      if (down) this.primaryPending = true;
+      return;
+    }
     if (button !== RIGHT_BUTTON) return;
     this.consumeLevel = down;
     if (down) this.consumePending = true;
@@ -102,6 +114,9 @@ export class LocalInput implements InputSource {
     // Botón derecho: nivel mientras está pulsado (el cofre y el kit lo usan así) más pulsación pendiente (banana, ron).
     frame.consume = this.consumeLevel || this.consumePending;
     this.consumePending = false;
+    // Botón izquierdo: golpe (M8.1). Nivel mientras está pulsado; la sim detecta el flanco.
+    frame.primary = this.primaryLevel || this.primaryPending;
+    this.primaryPending = false;
     // Mover el ratón a la derecha (dx > 0) gira a la derecha: el yaw disminuye (ver rightVector en camera.ts).
     // Mover hacia abajo (dy > 0) mira hacia abajo: el pitch disminuye.
     frame.lookYawDelta = -this.mouseDx * this.sensitivity;

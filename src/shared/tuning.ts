@@ -620,4 +620,29 @@ export const TUNING = {
     jumpFromX: 1.2,
     chestHoldS: 1.5,
   },
+  /** Combate cuerpo a cuerpo (PLAN.md §2.7, M8.1–M8.3). Longitudes en m, tiempos en s. */
+  combat: {
+    /** Radio de la esfera de barrido del arma (m). El alcance del arma es la distancia de su punta. */
+    sweepRadiusM: 0.35,
+    /** Ventana activa del golpe (s), y en qué fracción del swing empieza (§2.7). */
+    activeS: 0.12,
+    activeStartFrac: 0.45,
+    /** Arco del barrido (grados) centrado en la mirada. */
+    arcDeg: 100,
+    /** Muestras del barrido dentro de la ventana activa. */
+    sweepSamples: 5,
+    /** Radio del saco de arena y del cuerpo de un objeto suelto (m) a efectos del golpe. */
+    dummyRadiusM: 0.3,
+    looseObjectRadiusM: 0.25,
+    /** Saco de práctica (M8.3): anclaje en reposo sobre la cubierta (coordenadas locales), altura del centro del saco
+     * sobre la cubierta (m), periodo del balanceo (s) y amortiguación (fracción del amortiguamiento crítico). El
+     * desplazamiento se acota a maxSwayM. */
+    dummy: { x: -1.3, z: -1.0, centerHeightM: 1.4, periodS: 1.4, damping: 0.9, maxSwayM: 1.4 },
+    /** Restos (astillas, huesos): máximo en el pool, vida (s), y cuántos salen por golpe (rango entero). */
+    debrisMax: 40,
+    debrisLifeS: 20,
+    debrisPerHit: { min: 2, max: 4 },
+    /** Velocidad de salida de un resto (m/s, aleatoria en [0, debrisSpeedMs]). */
+    debrisSpeedMs: 3,
+  },
 } as const;

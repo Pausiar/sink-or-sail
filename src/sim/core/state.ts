@@ -14,6 +14,8 @@ export interface ItemInstance {
   readonly defId: ItemDefId;
   readonly liters: number;
   readonly count?: number;
+  /** Golpes dados con el arma (guitarra: se rompe a los 6, M8.2). Ausente = 0. */
+  readonly hits?: number;
 }
 
 /** Inventario de un jugador (PLAN.md §2.5, M6.3). La mano es el objeto de la ranura activa. */
@@ -206,6 +208,34 @@ export interface GameState {
   worldObjects: WorldObjectState[];
   /** Cofres de las islas (M7.2). */
   chests: ChestState[];
+  /** Saco de práctica en la cubierta (M8.3), o null si no hay. */
+  dummy: DummyState | null;
+  /** Restos de los golpes (astillas, huesos), en el pool (M8.3). */
+  debris: DebrisState[];
+}
+
+/** Saco de práctica (M8.3): balanceo en la cubierta, coordenadas locales. Vida infinita. */
+export interface DummyState {
+  readonly id: number;
+  readonly restX: number;
+  readonly restZ: number;
+  /** Desplazamiento (m) y velocidad (m/s) del balanceo respecto al reposo. */
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  health: number;
+  readonly stunnable: false;
+}
+
+/** Resto de un golpe (astilla o hueso), en el marco en que cayó. Desaparece a los `lifeS` o al salir del pool. */
+export interface DebrisState {
+  readonly id: number;
+  readonly kind: 'splinter' | 'bone';
+  readonly frame: PlayerFrame;
+  pos: { x: number; y: number; z: number };
+  vel: { x: number; y: number; z: number };
+  ageS: number;
 }
 
 /** Estado inicial determinista para una semilla. */
@@ -221,6 +251,8 @@ export function createInitialState(seed: number): GameState {
     items: [],
     worldObjects: [],
     chests: [],
+    dummy: null,
+    debris: [],
   };
 }
 

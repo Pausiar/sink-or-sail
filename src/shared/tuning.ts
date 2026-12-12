@@ -121,9 +121,10 @@ export const TUNING = {
     plankBoxX: 1.2,
     plankBoxZ: 2.5,
     plankBoxSizeM: [1, 0.6, 0.6] as const,
-    /** Espejo de la bodega: posición z (pared de popa) y tamaño ancho x alto (m). */
+    /** Espejo de la bodega: posición z (pared de popa), tamaño ancho x alto (m) y altura del borde inferior (m, sobre el origen del barco). El borde superior queda en 2,9 m: alcanza a los sombreros (cabeza) con los ojos a ~2,4 m, sin tocar el techo (3,0 m). */
     mirrorZM: -4.4,
-    mirrorSizeM: [1.2, 1.0] as const,
+    mirrorSizeM: [1.0, 1.8] as const,
+    mirrorBottomYM: 1.1,
     /** Espesor del espejo (m). */
     mirrorThicknessM: 0.05,
     /** Escala de abordaje en popa: radio del volumen de abordaje (m). */

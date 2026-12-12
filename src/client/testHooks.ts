@@ -83,6 +83,8 @@ export interface GameHooks {
   highlightShowcase(index: number | null): void;
   /** Pone objetos en las ranuras del jugador local (solo pruebas, M7.5): sin tope de cantidad, para capturas del inventario. */
   giveItems(defIds: readonly string[]): void;
+  /** Instala una mejora del barco sin pasar por el montaje (solo pruebas, M11.3): farol, catalejo, bomba... */
+  installUpgrade(defId: string): void;
   /** Pulsa o suelta el botón primario (golpe) del jugador local, como un clic izquierdo (solo pruebas). */
   primary(on: boolean): void;
   /** Efectos de golpe disparados (M8.4): contadores y registro por tick de sim. */
@@ -113,6 +115,16 @@ export interface GameHooks {
   };
   /** Viñeta de daño (0 a 1) y golpes recibidos (M9.5). */
   hudState(): { readonly vignette: number; readonly damageHits: number };
+  /** Pide la ranura cosmética 0 (cabeza), 1 (cara) o 2 (manos) del jugador local, como la tecla 1–3 del selector (M11.3). */
+  cosmeticSlot(index: number): void;
+  /** Estado del espejo en el último frame: selector abierto, si el avatar se dibuja y qué cosmético muestra (M11.3). */
+  mirrorState(): {
+    readonly selectorOpen: boolean;
+    readonly avatarOn: boolean;
+    readonly hat: string | null;
+    readonly face: string | null;
+    readonly hands: string | null;
+  };
 }
 
 declare global {

@@ -454,12 +454,7 @@ export class ShipView {
     this.addMesh(hold.toGeometry(), m.hold);
     this.addMesh(tableBox.toGeometry(), m.hold);
 
-    // Espejo de la bodega (caja fina con material reflectante).
-    const mir = SHIP_SHAPE.mirror;
-    const mirrorMesh = new THREE.Mesh(new THREE.BoxGeometry(...mir.sizeM), m.mirror);
-    mirrorMesh.position.set(mir.center.x, mir.center.y, mir.center.z);
-    this.group.add(mirrorMesh);
-    this.geometries.push(mirrorMesh.geometry);
+    // El espejo de la bodega lo dibuja MirrorView (M11.3) y lo añade main.ts al grupo del barco.
 
     // Imbornales: discos oscuros en el suelo de la bodega, entrados hacia dentro si caen fuera de la piel.
     for (const s of SHIP_SHAPE.scuppers) {

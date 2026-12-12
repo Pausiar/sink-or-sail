@@ -20,6 +20,7 @@ export function interactPrompt(
   me: PlayerState,
   others: readonly PlayerState[],
   ship: ShipPose | null,
+  installed: readonly ItemDefId[] = [],
 ): string | null {
   // Subiendo por la escala no hay acción posible.
   if (me.climb !== null) return null;
@@ -45,6 +46,9 @@ export function interactPrompt(
   if (others.some((q) => q.id !== me.id && q.station?.id === it.id)) return null;
   if (it.type === 'helm') return 'E: Timón';
   if (it.type === 'capstan') return 'E: Ancla';
+  // Espejo (M11.3): E abre el selector de cosmético. Bomba (M11.2): solo achica con la mejora instalada.
+  if (it.type === 'mirror') return 'E: Espejo';
+  if (it.type === 'bilgePump') return installed.includes('bilgePump') ? 'E: Achicar con la bomba' : null;
   // La escotilla y la escala de cubierta no tienen acción en M4: no se anuncian.
   return null;
 }
@@ -589,5 +593,31 @@ export class DamageHud {
     const frac = Math.max(0, Math.min(1, hp / max));
     this.hpFill.style.width = `${(frac * 100).toFixed(1)}%`;
     this.hpText.textContent = `${Math.ceil(hp)} / ${max}`;
+  }
+}
+
+/** Selector de ranura del espejo (PLAN.md M11.3): tres teclas (1 cabeza, 2 cara, 3 manos), E o Esc cierran. */
+export class CosmeticSelector {
+  private readonly el: HTMLDivElement;
+  private open = false;
+
+  constructor(parent: HTMLElement) {
+    this.el = document.createElement('div');
+    this.el.setAttribute('data-testid', 'cosmetic-selector');
+    this.el.style.cssText =
+      'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);font:14px system-ui,sans-serif;color:#fff;' +
+      'background:rgba(0,0,0,0.6);padding:8px 14px;border-radius:6px;pointer-events:none;display:none;white-space:nowrap;';
+    this.el.textContent = 'Espejo: 1 cabeza · 2 cara · 3 manos (E o Esc cierra)';
+    parent.appendChild(this.el);
+  }
+
+  /** Abre o cierra el selector. */
+  setOpen(on: boolean): void {
+    this.open = on;
+    this.el.style.display = on ? 'block' : 'none';
+  }
+
+  isOpen(): boolean {
+    return this.open;
   }
 }

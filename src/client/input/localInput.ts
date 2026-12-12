@@ -18,6 +18,8 @@ const SLOT_CODES: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', '
 const RIGHT_BUTTON = 2;
 /** Botón izquierdo del ratón (event.button === 0): golpear con el arma o los puños (M8.1). */
 const LEFT_BUTTON = 0;
+/** Teclas 1–3 del selector de cosmético (cabeza, cara, manos). */
+const COSMETIC_KEYS = 3;
 
 export class LocalInput implements InputSource {
   /** Movimiento de ratón acumulado desde el último tick (píxeles). */
@@ -33,6 +35,10 @@ export class LocalInput implements InputSource {
   private throwPending = false;
   /** Ranura pedida con 1–5 y aún no entregada (0–4), o -1. */
   private slotPending = -1;
+  /** Selector de cosmético abierto (espejo, M11.3): 1–3 eligen la ranura cosmética y no la de inventario. */
+  private cosmeticMode = false;
+  /** Ranura cosmética pedida y aún no entregada (0–2), o -1. */
+  private cosmeticPending = -1;
   /** Botón derecho pulsado ahora (nivel) y pulsación que aún no se ha entregado (M7.3: consume). */
   private consumeLevel = false;
   private consumePending = false;
@@ -84,8 +90,21 @@ export class LocalInput implements InputSource {
     if (code === 'KeyG') this.dropPending = true;
     if (code === 'KeyQ') this.throwPending = true;
     const slot = SLOT_CODES.indexOf(code);
-    if (slot >= 0) this.slotPending = slot;
+    if (slot >= 0 && this.cosmeticMode) {
+      if (slot < COSMETIC_KEYS) this.cosmeticPending = slot;
+    } else if (slot >= 0) this.slotPending = slot;
     this.bindings.onKeyPress(code);
+  }
+
+  /** Abre o cierra el selector de cosmético del espejo (M11.3). Cerrarlo descarta una selección pendiente. */
+  setCosmeticMode(on: boolean): void {
+    this.cosmeticMode = on;
+    if (!on) this.cosmeticPending = -1;
+  }
+
+  /** Pide la ranura cosmética `index` (0 cabeza, 1 cara, 2 manos) como si se pulsara su tecla (pruebas y selector). */
+  pressCosmeticSlot(index: number): void {
+    if (this.cosmeticMode && index >= 0 && index < COSMETIC_KEYS) this.cosmeticPending = index;
   }
 
   /** Frame del tick: consume el ratón acumulado y las pulsaciones pendientes. */
@@ -111,6 +130,8 @@ export class LocalInput implements InputSource {
     this.throwPending = false;
     frame.slot = this.slotPending;
     this.slotPending = -1;
+    frame.cosmeticSlot = this.cosmeticPending;
+    this.cosmeticPending = -1;
     // Botón derecho: nivel mientras está pulsado (el cofre y el kit lo usan así) más pulsación pendiente (banana, ron).
     frame.consume = this.consumeLevel || this.consumePending;
     this.consumePending = false;

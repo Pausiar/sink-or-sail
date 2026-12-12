@@ -1028,3 +1028,42 @@ No hecho (límites):
 - Gaita: el señuelo no pasa por `stepEnemies` en partida completa en las pruebas.
 - Posiciones de montaje (`upgradeMount` en (−1,2; −5,0) m) y de la bomba (en la bodega, (−1,2; 2,5) m): elegidas por mí, no vienen del PLAN.
 - `playerId` no se añadió a los eventos de amenaza del mar, por criterio del coordinador.
+
+## M11.3 · Cosméticos (cliente + sim)
+
+- Sim: `src/sim/items/cosmetics.ts` (ranuras `head`, `face`, `hands`; `stepCosmetics`). Equipar/desequipar solo dentro del
+  espejo; el objeto cambia de la mano a la ranura y el anterior vuelve a la mano. `PlayerState.equipped` por jugador;
+  evento `CosmeticChanged` con `playerId`. Tests: `tests/unit/cosmetics.test.ts` (8).
+- Cliente: E en el espejo abre el selector (`cosmetic-selector`); 1/2/3 eligen cabeza/cara/manos; E o Esc cierran.
+  `src/client/render/views/mirrorView.ts`: avatar de primitivas en su propia escena, reflejado detrás del cristal,
+  renderizado a un objetivo de render con la cámara del jugador; el cristal muestra esos píxeles. `playerHandsView`:
+  guantes blancos y mangas a rayas (rojo liso) en primera persona.
+- Sombra del jugador: el proyecto no tiene pase de sombra de jugador. El avatar no proyecta ni recibe sombras; no se
+  ha inventado una.
+- Capturas (`npx tsx scripts/capture.ts --milestone M11`): `captures/M11/mirror-1..3.png` y `hands-sleeves.png`
+  (draw calls 22 y 105). Medidas del espejo (`mirrorSizeM` 1,2 x 1,0 m, centro a media altura de la bodega): el borde
+  superior queda a la altura de los ojos del jugador. Por eso el sombrero de pollo y el tricornio, que están por
+  encima, no se ven en el espejo; el gorro de lana asoma justo en el borde. Cara (parche, barba, pañuelo) y manos sí se
+  ven. Para ver los sombreros hace falta cambiar la geometría del espejo en `shared/tuning` (decisión de tuning, no
+  hecha aquí).
+- Errores resueltos: la raíz del avatar con `matrixAutoUpdate=false` necesita `matrix` (no solo `matrixWorld`), porque
+  el render recompone la matriz de mundo desde `matrix` y la dejaba a cero.
+- Pendiente de M11.2 cosido en este hito: marcas del catalejo (`compass.ts`, `markRangeM` desde `shipStats`), aviso
+  de la bomba como texto en el prompt (`E: Achicar con la bomba`, solo con la mejora), luz del farol (40 m, solo en
+  tormenta; el sim no tiene ciclo día/noche). Sin indicador de bomba propio ni captura de tormenta.
+- Gates: tsc OK; purity OK (61 archivos); vitest 62 archivos / 529 tests OK; build OK; scene-audit OK;
+  playwright 22/22 (incluye `tests/e2e/cosmetics.spec.ts`, con defecto plantado y revertido).
+
+### M11.3 · revisión (espejo más alto, farol, catalejo)
+
+- Espejo de la bodega (`shared/tuning`, `mirrorSizeM` 1,0 x 1,8 m, `mirrorBottomYM` 1,1; centro a 2,0 m): el borde
+  superior queda en 2,9 m, bajo el techo de la bodega (3,0 m) y por encima de los ojos (~2,4 m). Así el sombrero de
+  pollo y el tricornio se reflejan. `scene-audit` sigue en 0. Alcanzable con E (el punto del objeto va a la altura del centro).
+- Avatar más legible: material con emisión tenue del mismo color y luces del espejo subidas.
+- Capturas: `mirror-1` (sombrero de pollo), `mirror-2` (tricornio + parche), `mirror-3` (gorro de lana + barba + guantes).
+- Farol: `storm-lantern-off` y `storm-lantern-on` (tormenta, mismo instante). No se aprecia un efecto claro a plena luz:
+  la luz puntual del farol (40 m, 30 cd) queda por debajo del sol. La diferencia de píxeles abarca toda la imagen (oleaje
+  y lluvia animados), así que no se puede atribuir al farol. Queda sin verificar visualmente.
+- Catalejo: `compass-no-spyglass` (0 marcas) y `compass-spyglass` (1 marca: "isla 896 m"). Al verlo, la marca de isla se
+  solapaba con la etiqueta del puerto (misma fila); se movió a su propia fila y la cinta pasó de 52 a 64 px.
+- Hook de pruebas `installUpgrade(defId)` (solo pruebas): instala una mejora sin pasar por el montaje.

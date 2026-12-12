@@ -233,6 +233,7 @@ export type CombatEvent =
   | MeleeHitEvent
   | NoiseEmittedEvent
   | UpgradeInstalledEvent
+  | CosmeticChangedEvent
   | EnemyHitEvent
   | EnemyKilledEvent
   | PlayerHitEvent
@@ -258,6 +259,14 @@ export interface NoiseEmittedEvent extends EventBase {
 }
 
 /** Mejora instalada en el barco por un jugador (M11.2). */
+/** Un cosmético se equipa o se quita en el espejo (M11.3). `itemId` null = la ranura quedó vacía. */
+export interface CosmeticChangedEvent extends EventBase {
+  readonly type: 'CosmeticChanged';
+  readonly playerId: PlayerId;
+  readonly slot: 'head' | 'face' | 'hands';
+  readonly itemId: ItemDefId | null;
+}
+
 export interface UpgradeInstalledEvent extends EventBase {
   readonly type: 'UpgradeInstalled';
   readonly playerId: PlayerId;

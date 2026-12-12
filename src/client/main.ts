@@ -22,6 +22,7 @@ import { createSky } from './render/sky';
 import { Ocean, type OceanParams } from './render/ocean';
 import { OCEAN_SHORE_MAX } from './render/oceanShader';
 import { ShipView } from './render/views/shipView';
+import { MirrorView } from './render/views/mirrorView';
 import { ItemViews, aimTarget, type ShowcaseInfo } from './render/views/itemViews';
 import { inventoryBarView, DamageHud } from './ui/hud';
 import { EnemyViews, ThreatViews } from './render/views/enemyViews';
@@ -55,6 +56,12 @@ import {
   statusView,
 } from './ui/hud';
 import { CompassHud, computeCompass } from './ui/compass';
+import { CosmeticSelector } from './ui/hud';
+import type { PlayerInputFrame } from '../sim/players/inputFrame';
+import type { GameState } from '../sim/core/state';
+import { floorLevelAt } from '../sim/items/pickups';
+import { pickInteractable } from '../sim/player/interaction';
+import { SHIP_SHAPE } from '../sim/ship/shipShape';
 import { PointerLockInput } from './input/pointerLock';
 import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
@@ -68,6 +75,8 @@ import {
 
 /** Tope de ticks por frame de rAF; el acumulador sobrante se descarta (evita espiral de la muerte). */
 const MAX_STEPS_PER_FRAME = 5;
+/** Intensidad (cd) del farol de proa mientras luce (M11.3). */
+const LANTERN_INTENSITY_CD = 30;
 /** Delta máximo de frame que entra en el acumulador (s). */
 const MAX_FRAME_DELTA_S = 0.25;
 /** Lejano de la cámara (m): el mar debe verse hasta el horizonte. */
@@ -101,6 +110,8 @@ const hud = new PlayerHud(document.body);
 const endScreen = new EndScreen(document.body);
 // Brújula superior (M5.5): rumbo de la cámara, puerto, islas cercanas y viento. Lógica en ui/compass.ts.
 const compass = new CompassHud(document.body);
+const cosmeticSelector = new CosmeticSelector(document.body);
+let selectorWasInteract = false;
 const compassFwd = new THREE.Vector3();
 
 /** Jugador local: el que controla el teclado y el ratón de esta pestaña (M3.5 y M4.3). */
@@ -195,6 +206,13 @@ shipView.group.add(itemViews.deckGroup);
 const holeView = new HoleView();
 const floodView = new FloodView();
 shipView.group.add(holeView.group, floodView.mesh);
+// Espejo de la bodega con el avatar del jugador (M11.3).
+const mirror = new MirrorView();
+shipView.group.add(mirror.glass);
+// Farol de proa (M11.2): luz puntual en la proa, apagada salvo con tormenta y la mejora instalada.
+const lantern = new THREE.PointLight(0xffd9a0, 0, 40, 1.5);
+lantern.position.set(0, SHIP_SHAPE.deckY + 1.5, TUNING.ship.lengthM / 2 - 0.5);
+shipView.group.add(lantern);
 const jets = new WaterJets();
 const splash = new Splash();
 scene.add(jets.group, splash.group);
@@ -307,6 +325,43 @@ const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0, drawCalls: 0, trian
 let viewOverride: { pos: THREE.Vector3; target: THREE.Vector3; noFog: boolean } | null = null;
 
 /** Avanza un tick de sim con la entrada del jugador local y guarda la pose del barco y del jugador para la interpolación. */
+/**
+ * Selector del espejo (M11.3): E delante del espejo lo abre y otra E lo cierra; alejarse del espejo también. Mientras
+ * está abierto, 1–3 piden la ranura cosmética (la sim la aplica si el jugador sigue en el espejo).
+ */
+function updateCosmeticSelector(input: PlayerInputFrame, st: GameState): void {
+  const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
+  const atMirror = !!me && me.frame === 'deck' && pickInteractable(me.localPos, me.yaw, me.pitch)?.type === 'mirror';
+  const edge = input.interact && !selectorWasInteract;
+  selectorWasInteract = input.interact;
+  const wasOpen = cosmeticSelector.isOpen();
+  let open = wasOpen;
+  if (wasOpen && (!atMirror || edge)) open = false;
+  else if (!wasOpen && edge && atMirror) open = true;
+  if (open !== wasOpen) {
+    cosmeticSelector.setOpen(open);
+    local.setCosmeticMode(open);
+  }
+}
+
+/** Espejo (M11.3): avatar del jugador en la bodega, con su equipo; el espejo está en la bodega, así que es nulo fuera. */
+function updateMirror(st: GameState): void {
+  const me = st.players.find((q) => q.id === LOCAL_PLAYER_ID);
+  const inHold = !!me && me.frame === 'deck' && floorLevelAt(me.localPos.y) === SHIP_SHAPE.hold.floorY;
+  mirror.update(
+    {
+      inHold,
+      localX: me?.localPos.x ?? 0,
+      localZ: me?.localPos.z ?? 0,
+      yaw: me?.yaw ?? 0,
+      equipped: me?.equipped ?? { head: null, face: null, hands: null },
+    },
+    shipView.group,
+    renderer,
+    camera,
+  );
+}
+
 function stepOnce(): void {
   // Durante un reinicio la sim anterior ya está liberada: no se avanza.
   if (restarting) return;
@@ -318,6 +373,7 @@ function stepOnce(): void {
     swing.begin(timingOf(me0));
   }
   prevPrimary = input.primary;
+  updateCosmeticSelector(input, before);
   sim.step(new Map([[LOCAL_PLAYER_ID, input]]));
   const pose = sim.getState().ship;
   if (pose) shipView.pushTick(pose, sim.getState().controls);
@@ -490,16 +546,21 @@ function render(alpha: number): void {
         islands: world.islands,
         windDirRad: st.controls.wind.dirRad,
         windSpeedMs: st.controls.wind.speed,
+        markRangeM: sim.shipStats().markRangeM,
       }),
     );
   }
+  updateMirror(st);
+  const litR = sim.lanternRadiusM();
+  lantern.intensity = litR > 0 ? LANTERN_INTENSITY_CD : 0;
+  lantern.distance = litR > 0 ? litR : 0;
   renderer.render(scene, camera);
   // Llamadas de dibujo y triángulos de la escena principal (incluye el pase de sombras). Se leen antes de las manos, que reinician el contador.
   perf.drawCalls = renderer.info.render.calls;
   perf.triangles = renderer.info.render.triangles;
   if (firstPersonActive && me) {
     const mode: HandsMode = me.station?.type === 'helm' ? 'helm' : me.frame === 'world' ? 'swim' : 'idle';
-    hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship));
+    hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship, st.installedUpgrades));
     // Estado de la partida (M6.7): agua, casco, contadores, objeto en mano, aviso y flecha al agujero más cercano.
     hud.updateStatus(statusView(st, me));
     hud.updateInventory(inventoryBarView(me.inventory));
@@ -519,6 +580,7 @@ function render(alpha: number): void {
       camera,
       shipView.group,
     );
+    hands.setHands(me.equipped.hands);
     renderer.autoClear = false;
     renderer.clearDepth();
     renderer.render(hands.scene, camera);
@@ -669,11 +731,22 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     highlightShowcase(index: number | null) {
       itemViews.highlightShowcase(index);
     },
+    cosmeticSlot(index: number) {
+      local.pressCosmeticSlot(index);
+    },
+    mirrorState() {
+      return { selectorOpen: cosmeticSelector.isOpen(), ...mirror.visibleState() };
+    },
     giveItems(defIds: readonly ItemDefId[]) {
       const me = sim.getState().players.find((q) => q.id === LOCAL_PLAYER_ID);
       if (!me) throw new Error('giveItems: no hay jugador local');
       // itemDef lanza si el id no existe: los ids vienen del código de la prueba.
       for (const id of defIds) addToSlots(me.inventory, { defId: itemDef(id as ItemDefId).id, liters: 0 });
+    },
+    installUpgrade(defId: string) {
+      const id = itemDef(defId as ItemDefId).id;
+      const st = sim.getState();
+      if (!st.installedUpgrades.includes(id)) st.installedUpgrades.push(id);
     },
     placeShip(x, z, yawRad, speedMs) {
       sim.placeShipForTest(x, z, yawRad, speedMs);

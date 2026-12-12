@@ -149,6 +149,8 @@ export class PlayerHandsView {
   /** Arma en la mano derecha (M8.4): una caja alargada, sin modelo propio todavía. */
   private readonly weapon: THREE.Mesh;
   private readonly weaponMaterial: THREE.MeshStandardMaterial;
+  private readonly gloveMaterial = new THREE.MeshStandardMaterial({ color: 0xf3f3f3, roughness: 0.9, metalness: 0 });
+  private readonly sleeveMaterial = new THREE.MeshStandardMaterial({ color: 0xd0302b, roughness: 0.8, metalness: 0 });
 
   constructor() {
     this.material = new THREE.MeshStandardMaterial({ color: 0xd9a77e, roughness: 0.7, metalness: 0 });
@@ -164,6 +166,19 @@ export class PlayerHandsView {
     this.sun = new THREE.DirectionalLight(0xffffff, 1.2);
     this.sun.position.set(0.4, 1, 0.3);
     this.scene.add(this.hemi, this.sun);
+  }
+
+  /**
+   * Cosmético de manos (M11.3): guantes blancos en las manos y mangas (rojas, sin rayas todavía) en los antebrazos.
+   * El garfio de goma no tiene vista en primera persona. null = piel y sin mangas.
+   */
+  setHands(id: string | null): void {
+    const hand = id === 'kitchenGloves' ? this.gloveMaterial : this.material;
+    const fore = id === 'stripedSleeves' ? this.sleeveMaterial : this.material;
+    for (const arm of [this.right, this.left]) {
+      arm.hand.material = hand;
+      arm.forearm.material = fore;
+    }
   }
 
   /**

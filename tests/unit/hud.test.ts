@@ -52,6 +52,7 @@ function player(over: Partial<PlayerState> = {}): PlayerState {
     drunkS: 0,
     useWork: null,
     noteS: 0,
+    equipped: { head: null, face: null, hands: null },
     ...over,
   };
 }

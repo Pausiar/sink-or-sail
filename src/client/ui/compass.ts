@@ -14,7 +14,7 @@ export const COMPASS_VIEW = {
   /** Ancho de la cinta en píxeles. */
   widthPx: 360,
   /** Altura total de la cinta en píxeles. */
-  heightPx: 52,
+  heightPx: 64,
 } as const;
 
 const RAD_TO_DEG = 180 / Math.PI;
@@ -60,6 +60,8 @@ export interface CompassInput {
   viewer: { x: number; z: number };
   port: { x: number; z: number };
   islands: readonly { x: number; z: number; r: number }[];
+  /** Distancia a la que se marcan islas (m). Con el catalejo (M11.2) es 1200; por defecto COMPASS_VIEW.islandRangeM. */
+  markRangeM?: number;
   /** Hacia donde sopla el viento (rad, sobre (x, z)). */
   windDirRad: number;
   windSpeedMs: number;
@@ -117,7 +119,7 @@ export function computeCompass(input: CompassInput): CompassState {
   for (const isl of input.islands) {
     const center = Math.hypot(isl.x - viewer.x, isl.z - viewer.z);
     const shoreDist = Math.max(0, center - isl.r);
-    if (shoreDist > COMPASS_VIEW.islandRangeM) continue;
+    if (shoreDist > (input.markRangeM ?? COMPASS_VIEW.islandRangeM)) continue;
     islands.push(markerAt(viewer, headingDeg, isl.x, isl.z, shoreDist));
   }
   islands.sort((a, b) => a.distM - b.distM);
@@ -160,7 +162,8 @@ export class CompassHud {
       'font:12px/1 system-ui,sans-serif;color:#fff;pointer-events:none;user-select:none;display:none;';
     parent.appendChild(this.root);
 
-    // Fila 1: rumbo y viento (texto). Fila 2: cardinales. Fila 3: puerto, islas y viento (triángulo).
+    // Fila 1: rumbo y viento (texto). Fila 2: cardinales. Fila 3: puerto y viento (triángulo). Fila 4: islas (no
+    // comparten fila con el puerto: con el catalejo se solapaban).
     this.heading = document.createElement('div');
     this.heading.dataset.testid = 'compass-heading';
     this.heading.style.cssText = 'position:absolute;left:0;right:0;top:4px;text-align:center;font-weight:600;white-space:nowrap;';
@@ -227,7 +230,7 @@ export class CompassHud {
 
     // Islas: se reutilizan elementos; sobran los que no hacen falta.
     while (this.islandEls.length < s.islands.length) {
-      this.islandEls.push(this.label('compass-island', 'color:#c8e6b0;white-space:nowrap;', 34));
+      this.islandEls.push(this.label('compass-island', 'color:#c8e6b0;white-space:nowrap;', 48));
     }
     s.islands.forEach((m, i) => {
       const el = this.islandEls[i]!;

@@ -636,6 +636,145 @@ async function captureHullScenes(browser: Browser, baseUrl: string, outDir: stri
   await probe.close();
 }
 
+/**
+ * Espejo y cosméticos (PLAN.md M11.3), semilla 1: captures/M11/{mirror-1,mirror-2,mirror-3,hands-sleeves}.png. El jugador
+ * está en la bodega frente al espejo con el selector abierto (E real); cada cosmético va con su ranura (1 cabeza,
+ * 2 cara, 3 manos). hands-sleeves mira hacia el casco con mangas a rayas, sin espejo.
+ */
+async function captureMirrorScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const { SHIP_SHAPE } = await import('../src/sim/ship/shipShape');
+  const combos: { name: string; yaw: number; items: { id: string; slot: number }[] }[] = [
+    { name: 'mirror-1', yaw: Math.PI, items: [{ id: 'chickenHat', slot: 0 }] },
+    {
+      name: 'mirror-2',
+      yaw: Math.PI,
+      items: [
+        { id: 'tricorn', slot: 0 },
+        { id: 'eyePatch', slot: 1 },
+      ],
+    },
+    {
+      name: 'mirror-3',
+      yaw: Math.PI,
+      items: [
+        { id: 'woolHat', slot: 0 },
+        { id: 'fakeBeard', slot: 1 },
+        { id: 'kitchenGloves', slot: 2 },
+      ],
+    },
+    { name: 'hands-sleeves', yaw: 0, items: [{ id: 'stripedSleeves', slot: 2 }] },
+  ];
+  for (const c of combos) {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(`${baseUrl}?seed=1`);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    await page.evaluate(() => window.__game?.pause());
+    await page.evaluate(
+      ([y, yaw]: readonly [number, number]) => {
+        const g = window.__game!;
+        g.placePlayer({ frame: 'deck', feet: { x: 0, y, z: -3.8 }, yaw, pitch: 0 });
+        g.step(2);
+        g.events();
+      },
+      [SHIP_SHAPE.hold.floorY, c.yaw] as const,
+    );
+    // Selector abierto con E de nivel durante un paso (el espejo lo abre solo si el jugador está delante).
+    if (c.name !== 'hands-sleeves') {
+      await page.keyboard.down('KeyE');
+      await page.evaluate(() => window.__game?.step(1));
+      await page.keyboard.up('KeyE');
+    }
+    for (const it of c.items) {
+      await page.evaluate((id: string) => window.__game?.giveItems([id]), it.id);
+      if (c.name !== 'hands-sleeves') {
+        await page.evaluate((slot: number) => {
+          window.__game?.cosmeticSlot(slot);
+          window.__game?.step(2);
+        }, it.slot);
+      }
+    }
+    await page.evaluate(() => window.__game?.step(2));
+    const file = resolve(outDir, `${c.name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    const calls = await page.evaluate(() => window.__game?.perf().drawCalls ?? -1);
+    const mirror = await page.evaluate(() => window.__game?.mirrorState());
+    console.log(`${c.name}: ${file} (draw calls ${calls}) espejo ${JSON.stringify(mirror)}${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${c.name}`);
+    await page.close();
+  }
+  await probe.close();
+}
+
+/**
+ * Farol de proa en tormenta (con y sin farol, mismo instante) y catalejo en la brújula (con y sin catalejo).
+ * captures/M11/{storm-lantern-off,storm-lantern-on,compass-no-spyglass,compass-spyglass}.png.
+ */
+async function captureLanternAndSpyglass(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const { SHIP_SHAPE } = await import('../src/sim/ship/shipShape');
+  const world = generateWorld(1);
+  const countMarks = (page: Page) =>
+    page.evaluate(
+      () => [...document.querySelectorAll('[data-testid="compass-island"]')].filter((e) => (e as HTMLElement).style.display !== 'none').length,
+    );
+  const openGame = async (): Promise<Page> => {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(`${baseUrl}?seed=1`);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    await page.evaluate(() => window.__game?.pause());
+    return page;
+  };
+  const shotOf = async (page: Page, name: string): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    console.log(`${name}: ${file}${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+  };
+
+  // Farol: cubierta a proa, mirando al mar (pitch hacia abajo), en tormenta (445-600 s).
+  for (const lantern of [false, true]) {
+    const page = await openGame();
+    await page.evaluate(
+      ([deckY, z]: readonly [number, number]) => {
+        const g = window.__game!;
+        g.setTime(500);
+        g.placePlayer({ frame: 'deck', feet: { x: 0, y: deckY, z }, yaw: 0, pitch: -0.35 });
+        g.step(2);
+      },
+      [SHIP_SHAPE.deckY, TUNING.ship.lengthM / 2 - 1.5] as const,
+    );
+    if (lantern) {
+      await page.evaluate(() => {
+        window.__game!.installUpgrade('bowLantern');
+        window.__game!.step(2);
+      });
+    }
+    await shotOf(page, lantern ? 'storm-lantern-on' : 'storm-lantern-off');
+    await page.close();
+  }
+
+  // Catalejo: marcas de islas en la brújula, sin y con el catalejo instalado (mismo barco, mismo instante).
+  const page = await openGame();
+  await page.evaluate(() => window.__game?.step(2));
+  const before = await countMarks(page);
+  await shotOf(page, 'compass-no-spyglass');
+  await page.evaluate(() => {
+    window.__game!.installUpgrade('spyglass');
+    window.__game!.step(2);
+  });
+  const after = await countMarks(page);
+  await shotOf(page, 'compass-spyglass');
+  console.log(`compass marcas de isla: sin catalejo ${before}, con catalejo ${after} (islas en el mundo: ${world.islands.length})`);
+  if (after <= before) failures.push(`el catalejo no añade marcas en la brújula (${before} -> ${after})`);
+  await page.close();
+  await probe.close();
+}
+
 async function main(): Promise<void> {
   const milestone = parseMilestone(process.argv.slice(2));
   const outDir = resolve(ROOT, 'captures', milestone);
@@ -681,6 +820,9 @@ async function main(): Promise<void> {
       await captureEnemyScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M10') {
       await captureThreatScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M11') {
+      await captureMirrorScenes(browser, baseUrl, outDir, failures);
+      await captureLanternAndSpyglass(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

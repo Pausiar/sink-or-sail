@@ -126,6 +126,7 @@ export class PlayerSystem {
       drunkS: 0,
       useWork: null,
       noteS: 0,
+      equipped: { head: null, face: null, hands: null },
     };
   }
 

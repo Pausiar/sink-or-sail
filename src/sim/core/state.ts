@@ -142,6 +142,8 @@ export interface PlayerState {
   drunkS: number;
   /** Segundos seguidos tocando un instrumento (M11.1): 3 s = nota sostenida (+50 % de radio). */
   noteS: number;
+  /** Cosméticos equipados por ranura (M11.3): cabeza, cara y manos. null = vacía. */
+  equipped: { head: ItemDefId | null; face: ItemDefId | null; hands: ItemDefId | null };
   /** Trabajo de abrir un cofre o usar el kit con el clic derecho, aparte de `work` (M7.3), o null. */
   useWork: WorkState | null;
 }

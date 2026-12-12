@@ -19,7 +19,7 @@ const HALF_LEN = SHIP_SHAPE.lengthM / 2;
 const SAIL_KEY_THRESHOLD = 0.5;
 
 /** Tipo de interactuable: un puesto, la escala o escotilla, o la caja de tablas de la bodega (M6.3). */
-export type InteractableType = StationType | 'plankChest' | 'upgradeMount' | 'bilgePump';
+export type InteractableType = StationType | 'plankChest' | 'upgradeMount' | 'bilgePump' | 'mirror';
 
 /** Interactuable del barco. Posición en planta (m, coordenadas locales del barco). */
 export interface Interactable {
@@ -84,6 +84,14 @@ export const DECK_INTERACTABLES: readonly Interactable[] = [
     type: 'hatch',
     pos: { x: 0, z: (DECK_LAYOUT.hatchZFromM + DECK_LAYOUT.hatchZToM) / 2 },
     radiusM: I.hatchRadiusM,
+  },
+  {
+    // Espejo de la bodega (M11.3): E con el cosmético en la mano lo equipa en el espejo.
+    id: 'mirror',
+    type: 'mirror',
+    pos: { x: SHIP_SHAPE.mirror.center.x, z: SHIP_SHAPE.mirror.center.z + I.plankChestRadiusM },
+    radiusM: I.plankChestRadiusM,
+    centerY: SHIP_SHAPE.mirror.center.y,
   },
   {
     // Bomba de achique (M11.2): en la bodega, al otro lado de la caja de tablas. Solo achica con la mejora instalada.

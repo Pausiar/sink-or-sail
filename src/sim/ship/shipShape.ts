@@ -298,7 +298,7 @@ function buildShape(): ShipShape {
     center: { x, y, z },
     sizeM: size,
   });
-  const mirrorMidY = (floorY + DECK_Y) / 2;
+  const mirrorMidY = S.mirrorBottomYM + S.mirrorSizeM[1] / 2;
   const scupperX = S.scupperXM;
   return {
     lengthM: S.lengthM,

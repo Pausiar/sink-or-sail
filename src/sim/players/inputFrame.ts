@@ -25,6 +25,8 @@ export interface PlayerInputFrame {
   sailDelta: number;
   /** Cambio de timón (-1/0/1). */
   steerDelta: number;
+  /** Ranura cosmética a equipar o quitar en el espejo (0 cabeza, 1 cara, 2 manos; -1 ninguna) (M11.3). */
+  cosmeticSlot: number;
 }
 
 /** Frame sin ninguna acción pulsada. */
@@ -47,6 +49,7 @@ export function emptyInputFrame(): PlayerInputFrame {
     anchorToggle: false,
     sailDelta: 0,
     steerDelta: 0,
+    cosmeticSlot: -1,
   };
 }
 

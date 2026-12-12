@@ -24,6 +24,7 @@ import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
 import { DECK_INTERACTABLES, stepStations } from './player/interaction';
 import { stepInstrument, applyNoise, listenPlayers } from './items/instruments';
+import { stepCosmetics } from './items/cosmetics';
 import { litRadiusM, markedIslands, shipStatsFor, stepBilgePump, stepInstall, stepMagicBox, takePlankBox, baseShipStats, type ShipStats } from './items/upgrades';
 import {
   createIslandLoot,
@@ -358,6 +359,15 @@ export class Simulation {
         floorLevelAt(p.localPos.y) === SHIP_SHAPE.hold.floorY &&
         Math.hypot(p.localPos.x - pump.pos.x, p.localPos.z - pump.pos.z) <= pump.radiusM;
       hull.floodL -= stepBilgePump(p, f, hull.floodL, this.state.installedUpgrades, this.shipStats().bailLps, atPump, DT);
+      // Espejo (M11.3): equipar o quitar cosméticos según la ranura que pida el selector del cliente.
+      const mirror = DECK_INTERACTABLES.find((it) => it.id === 'mirror');
+      const atMirror =
+        mirror !== undefined &&
+        p.frame === 'deck' &&
+        floorLevelAt(p.localPos.y) === SHIP_SHAPE.hold.floorY &&
+        Math.hypot(p.localPos.x - mirror.pos.x, p.localPos.z - mirror.pos.z) <= mirror.radiusM;
+      const change = stepCosmetics(p, f, atMirror);
+      if (change) this.combatBus.emit(change);
     }
     // Caja mágica (M11.2): repone tablas con el tiempo de la sim (sin mejora no hace nada).
     stepMagicBox(this.state, this.shipStats(), DT);

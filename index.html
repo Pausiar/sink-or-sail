@@ -38,6 +38,25 @@
       .sos-actions { display: flex; justify-content: flex-end; gap: calc(var(--u) * 1.5); margin-top: calc(var(--u) * 2.5); }
       .sos-actions .sos-button { text-align: center; width: calc(var(--u) * 18); }
       .sos-pause .sos-list { width: calc(var(--u) * 34); }
+      /* HUD de partida escalado desde una unidad (--hz = min(vw, vh) / 720, lo fija main.ts). */
+      body > :not(canvas):not(.sos-ui) { zoom: var(--hz, 1); }
+      /* Sin HUD (H): se ocultan los elementos de partida; los menús (.sos-ui) siguen. */
+      body.no-hud > :not(canvas):not(.sos-ui) { display: none !important; }
+      .sos-results { position: fixed; inset: 0; color: #f6efe0; font-family: Georgia, 'Times New Roman', serif; z-index: 150; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+      .sos-results[hidden] { display: none !important; }
+      .sos-cinematic { font-size: calc(var(--u) * 6); font-weight: 700; text-align: center; animation: sos-fade 5s ease-in both; }
+      @keyframes sos-fade { 0% { opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0.2; } }
+      .sos-results-panel { background: #0c101a; padding: calc(var(--u) * 3); border-radius: calc(var(--u) * 1); width: min(92vw, calc(var(--u) * 64)); box-sizing: border-box; }
+      .sos-results-panel h2 { margin: 0 0 calc(var(--u) * 1); font-size: calc(var(--u) * 6); }
+      .sos-rank { margin: 0 0 calc(var(--u) * 2); font-size: calc(var(--u) * 3.2); color: #ffd23f; }
+      .sos-stats { display: grid; grid-template-columns: auto auto; gap: calc(var(--u) * 0.8) calc(var(--u) * 3); margin: 0 0 calc(var(--u) * 2); font-size: calc(var(--u) * 2.4); }
+      .sos-stats dt { opacity: 0.85; white-space: nowrap; }
+      .sos-stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .sos-results-actions { width: 100%; }
+      .sos-results-actions .sos-button { text-align: center; }
+      .sos-howto { width: min(92vw, calc(var(--u) * 70)); }
+      .sos-tips { margin: 0 0 calc(var(--u) * 2); padding-left: calc(var(--u) * 3); font-size: calc(var(--u) * 2.4); }
+      .sos-tips li { margin-bottom: calc(var(--u) * 0.8); }
     </style>
   </head>
   <body>

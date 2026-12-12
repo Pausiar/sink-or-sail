@@ -42,6 +42,11 @@ export const TUNING = {
     menuOrbitHeightM: 8,
     menuOrbitRadPerS: 0.04,
     /** Calidad: pixel ratio máximo (Baja fija, Media 1, Alta = min(dpr, tope)) y mapa de sombras (px). */
+    /** Resultados (PLAN.md §2.9): rango de victoria y duración de la cinemática de fin (s). */
+    resultsCinematicS: 5,
+    almiranteMinStructure: 80,
+    almiranteMaxTimeS: 1500,
+    capitanMinStructure: 40,
     qualityPixelRatio: { low: 0.75, medium: 1, highCap: 1.5 },
     qualityShadowMapPx: { low: 1024, medium: 2048, high: 2048 },
   },

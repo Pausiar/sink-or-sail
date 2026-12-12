@@ -5,6 +5,7 @@ export interface MenuActions {
   /** Zarpar: el texto de semilla puede estar vacío (semilla aleatoria). */
   start(seedText: string): void;
   settings(): void;
+  howTo(): void;
 }
 
 /** Semilla desde texto: vacío = aleatoria (null); número = ese número; otro texto = hash estable (FNV-1a, 31 bits). */
@@ -67,9 +68,7 @@ export class MainMenu {
 
     const settings = this.button('Ajustes', () => this.actions.settings());
     list.appendChild(settings);
-    const howTo = this.button('Cómo jugar', () => {
-      this.note.textContent = 'Próximamente.';
-    });
+    const howTo = this.button('Cómo jugar', () => this.actions.howTo());
     list.appendChild(howTo);
     this.el.appendChild(list);
 
@@ -114,5 +113,83 @@ export class MainMenu {
     const n = this.focusables.length;
     const next = i < 0 ? 0 : (i + dir + n) % n;
     this.focusables[next]!.focus();
+  }
+}
+
+/** Controles y consejos (M13.4): una pantalla, accesible desde el título y la pausa. */
+export const HOW_TO_CONTROLS: readonly [string, string][] = [
+  ['W A S D', 'andar'],
+  ['Espacio', 'saltar'],
+  ['Shift', 'correr'],
+  ['Ratón', 'mirar'],
+  ['Clic izquierdo', 'golpear o usar'],
+  ['E (mantener)', 'interactuar: tapar agujeros, achicar, tirar del timón'],
+  ['R / F', 'izar / arriar la vela'],
+  ['X', 'echar o levantar el ancla'],
+  ['1 a 5', 'elegir objeto del inventario'],
+  ['H', 'ocultar o mostrar el HUD'],
+  ['Esc o P', 'pausa'],
+];
+
+export const HOW_TO_TIPS: readonly string[] = [
+  'Las tablas tapan agujeros. Mantén E.',
+  'La brújula de arriba marca el puerto: sigue su dirección.',
+  'Con tormenta el mar se levanta: arría la vela (F) si el barco escora mucho.',
+  'Con el aviso del kraken, cambia de rumbo y sal de su zona.',
+];
+
+/** Pantalla "Cómo jugar": controles y consejos. Un botón para volver. */
+export class HowToScreen {
+  readonly el: HTMLDivElement;
+
+  constructor(parent: HTMLElement, private readonly onBack: () => void) {
+    this.el = document.createElement('div');
+    this.el.className = 'sos-panel sos-ui sos-howto';
+    this.el.hidden = true;
+    this.el.setAttribute('role', 'dialog');
+    this.el.setAttribute('aria-label', 'Cómo jugar');
+    const title = document.createElement('h2');
+    title.textContent = 'Cómo jugar';
+    this.el.appendChild(title);
+    const list = document.createElement('dl');
+    list.className = 'sos-stats';
+    for (const [k, v] of HOW_TO_CONTROLS) {
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      list.append(dt, dd);
+    }
+    this.el.appendChild(list);
+    const tips = document.createElement('ul');
+    tips.className = 'sos-tips';
+    for (const t of HOW_TO_TIPS) {
+      const li = document.createElement('li');
+      li.textContent = t;
+      tips.appendChild(li);
+    }
+    this.el.appendChild(tips);
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'sos-button';
+    back.textContent = 'Volver';
+    back.addEventListener('click', () => this.onBack());
+    this.el.appendChild(back);
+    this.el.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.onBack();
+      }
+    });
+    parent.appendChild(this.el);
+  }
+
+  open(): void {
+    this.el.hidden = false;
+    (this.el.querySelector('button') as HTMLButtonElement | null)?.focus();
+  }
+
+  close(): void {
+    this.el.hidden = true;
   }
 }

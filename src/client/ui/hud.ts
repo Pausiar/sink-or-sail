@@ -3,6 +3,7 @@
 // más cercano desde la bodega; y pantalla de fin (victoria o derrota). El texto sale de la misma detección que usa la
 // sim (pickInteractable y ladderInReachFromSea de interaction.ts): aquí no se repite ninguna geometría.
 // Lo puro (tonos, rumbo, eventos y textos) no toca el DOM y se prueba en Node; `PlayerHud` y `EndScreen` solo pintan.
+import { warnIcon } from './alerts';
 import type { GamePhase, GameState, HoleState, InventoryState, PlayerState, ShipPose } from '../../sim/core/state';
 import type { DefeatReason } from '../../sim/core/events';
 import type { SimEvent } from '../../sim/simulation';
@@ -387,7 +388,10 @@ export class PlayerHud {
     // Aviso de vía de agua: centrado arriba, oculto por defecto.
     this.leak = document.createElement('div');
     this.leak.dataset.testid = 'hud-leak';
-    this.leak.textContent = '¡VÍA DE AGUA!';
+    const leakText = document.createElement('span');
+    leakText.textContent = '¡VÍA DE AGUA!';
+    this.leak.appendChild(warnIcon(22));
+    this.leak.appendChild(leakText);
     this.leak.style.cssText =
       'position:fixed;left:50%;top:14%;transform:translateX(-50%);padding:6px 16px;font:bold 26px system-ui,sans-serif;' +
       'color:#fff;background:rgba(180,20,20,0.85);border-radius:4px;pointer-events:none;user-select:none;' +

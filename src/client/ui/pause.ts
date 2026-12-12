@@ -30,7 +30,7 @@ export class PauseOverlay {
 
   constructor(
     parent: HTMLElement,
-    private readonly actions: { resume: () => void; settings: () => void; toMenu: () => void },
+    private readonly actions: { resume: () => void; settings: () => void; howTo: () => void; toMenu: () => void },
   ) {
     this.el = document.createElement('div');
     this.el.className = 'sos-pause sos-ui';
@@ -42,6 +42,7 @@ export class PauseOverlay {
     list.className = 'sos-list';
     list.appendChild(this.button('Seguir', () => this.actions.resume()));
     list.appendChild(this.button('Ajustes', () => this.actions.settings()));
+    list.appendChild(this.button('Cómo jugar', () => this.actions.howTo()));
     list.appendChild(this.button('Menú', () => this.actions.toMenu()));
     this.el.appendChild(list);
     parent.appendChild(this.el);

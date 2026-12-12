@@ -44,6 +44,12 @@ export interface GameHooks {
   appPhase(): 'menu' | 'playing' | 'paused';
   /** Veces que se pidió el bloqueo del puntero con gesto (Zarpar, Seguir, P). */
   pointerLockRequests(): number;
+  /** true mientras se ven la cinemática o los resultados de fin de partida. */
+  resultsVisible(): boolean;
+  /** Fuerza el fin de partida en el estado vivo (solo pruebas): derrota por estructura o victoria. */
+  forceEnd(kind: 'won' | 'lost'): void;
+  /** Geometrías y texturas vivas en el renderer (renderer.info.memory). */
+  renderMemory(): { geometries: number; textures: number };
   /** Copia de los ajustes vigentes (esquema de ui/settings.ts). */
   settings(): Record<string, number | boolean | string>;
   pause(): void;

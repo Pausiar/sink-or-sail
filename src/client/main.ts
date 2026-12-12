@@ -46,8 +46,6 @@ import { RocksView } from './render/views/rockView';
 import { PortView } from './render/views/portView';
 import { type HandsMode, PlayerHandsView } from './render/views/playerHandsView';
 import {
-  EndScreen,
-  endView,
   holeArrowVisible,
   HudEvents,
   interactPrompt,
@@ -63,7 +61,9 @@ import { floorLevelAt } from '../sim/items/pickups';
 import { pickInteractable } from '../sim/player/interaction';
 import { SHIP_SHAPE } from '../sim/ship/shipShape';
 import { PointerLockInput } from './input/pointerLock';
-import { MainMenu, parseSeed } from './ui/menu';
+import { HowToScreen, MainMenu, parseSeed } from './ui/menu';
+import { AlertsHud, alertsOf } from './ui/alerts';
+import { ResultsScreen, RunStats, type RunSummary } from './ui/results';
 import { PauseOverlay, nextPhase, type AppPhase, type FlowEvent } from './ui/pause';
 import { SettingsPanel, loadSettings, qualityPlan, rollFactorOf, saveSettings, type Settings } from './ui/settings';
 import { AudioEngine, type AudioFrame } from './audio/audioEngine';
@@ -114,7 +114,18 @@ scene.add(ocean.mesh);
 const hands = new PlayerHandsView();
 const hud = new PlayerHud(document.body);
 // Pantalla de fin provisional (victoria o derrota, PLAN.md M6.7).
-const endScreen = new EndScreen(document.body);
+/** Cifras de la partida para la pantalla de resultados (M13.4). Una instancia por simulación. */
+let runStats = new RunStats();
+const results = new ResultsScreen(document.body, {
+  again: () => playAgain(randomSeed()),
+  sameSeed: () => playAgain(currentSeed),
+  menu: () => {
+    results.hide();
+    void toMenu();
+  },
+});
+const alerts = new AlertsHud(document.body);
+const howTo = new HowToScreen(document.body, () => howTo.close());
 // Brújula superior (M5.5): rumbo de la cámara, puerto, islas cercanas y viento. Lógica en ui/compass.ts.
 const compass = new CompassHud(document.body);
 const cosmeticSelector = new CosmeticSelector(document.body);
@@ -131,10 +142,15 @@ const rig = new CameraRig(camera, flyAllowed);
 const local = new LocalInput(() => pointer.pressedKeys);
 const pointer = new PointerLockInput(canvas, {
   onKeyPress: (code) => {
+    if (results.visible && code !== 'KeyR') return;
     // Esc pausa (si el navegador lo entrega; con el bloqueo activo lo consume y se pausa al soltar el bloqueo). P alterna.
     if (code === 'Escape') return flow('escape');
     if (code === 'KeyP') return flow('toggle');
     if (appPhase !== 'playing') return;
+    if (code === 'KeyH') {
+      document.body.classList.toggle('no-hud');
+      return;
+    }
     if (code === 'F1') rig.toggleDebugFly();
     // R reinicia tras el fin de partida (PLAN.md M6.7). Con la partida en curso R sigue izando la vela (M3.5).
     if (code === 'KeyR' && sim.getState().phase !== 'playing') {
@@ -161,7 +177,7 @@ function installHud(target: HTMLCanvasElement): void {
   const hud = document.createElement('div');
   hud.textContent = HUD_TEXT;
   hud.style.cssText =
-    'position:fixed;left:12px;bottom:12px;padding:6px 10px;font:13px system-ui,sans-serif;' +
+    'position:fixed;left:12px;bottom:12px;max-width:300px;padding:6px 10px;font:13px system-ui,sans-serif;' +
     'color:#fff;background:rgba(0,0,0,0.35);border-radius:4px;pointer-events:none;user-select:none;';
   document.body.appendChild(hud);
   target.addEventListener('click', () => hud.remove(), { once: true });
@@ -172,6 +188,8 @@ function resize(): void {
   const height = window.innerHeight;
   // Unidad de la interfaz (menús y ajustes): min(vw, vh) / 100.
   document.documentElement.style.setProperty('--u', `${Math.min(width, height) / 100}px`);
+  // Escala del HUD de partida: 1 a 720 px de alto (la referencia de diseño); se aplica con CSS zoom.
+  document.documentElement.style.setProperty('--hz', String(Math.min(width, height) / 720));
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
@@ -306,6 +324,7 @@ const mainMenu = new MainMenu(
   {
     start: (text) => void startFromMenu(text),
     settings: () => settingsPanel.open(),
+    howTo: () => howTo.open(),
   },
   seedFromUrl !== null ? String(seedFromUrl) : '',
 );
@@ -315,11 +334,12 @@ const pauseOverlay = new PauseOverlay(document.body, {
     requestLock();
   },
   settings: () => settingsPanel.open(),
+  howTo: () => howTo.open(),
   toMenu: () => void toMenu(),
 });
 // Bloqueo del puntero perdido (Esc del navegador, cambio de ventana) pausa la partida.
 document.addEventListener('pointerlockchange', () => {
-  if (!pointer.locked) flow('lockLost');
+  if (!pointer.locked && !results.visible) flow('lockLost');
 });
 /** Eventos de la sim desde la última lectura del hook `events()` (acotado: no crece si nadie lo lee). */
 const eventLog: SimEvent[] = [];
@@ -368,6 +388,8 @@ async function restartGame(): Promise<void> {
     configureSim(next);
     sim = next;
     hudEvents = new HudEvents();
+    runStats = new RunStats();
+    results.hide();
     eventLog.length = 0;
     // Dos pasos de pose iguales: la vista no interpola desde el barco de la partida anterior.
     const pose = sim.getState().ship;
@@ -479,6 +501,7 @@ function stepOnce(): void {
   splash.consume(events, pose, sim.getState().timeS);
   // Aviso de vía de agua y motivo de derrota (M6.7).
   hudEvents.onEvents(events, sim.getState().timeS);
+  runStats.onEvents(events);
   eventLog.push(...events);
   if (eventLog.length > 500) eventLog.splice(0, eventLog.length - 500);
   viewPrev = viewCurr;
@@ -605,7 +628,17 @@ function render(alpha: number): void {
   // Objetos y cofres (M7.5): el objetivo resaltado es el que E cogería o abriría, solo en primera persona.
   itemViews.sync(st, me && firstPersonActive ? aimTarget(st, me) : null);
   // Pantalla de fin (M6.7): visible con la partida terminada, salvo con cámara fijada o de inspección (capturas).
-  endScreen.update(rig.isPinned || viewOverride ? null : endView(st.phase, st, hudEvents));
+  // Fin de partida: cinemática y resultados (no en capturas ni con la cámara fijada).
+  if (!rig.isPinned && !viewOverride) {
+    if (st.phase !== 'playing' && !results.visible) {
+      results.show(st.phase, performance.now());
+      pointer.clear();
+      if (pointer.locked) document.exitPointerLock();
+    }
+    results.tick(performance.now(), summaryOf(st));
+  }
+  const stormAlert = sim.stormAt(st.timeS) !== null;
+  alerts.set(alertsOf({ storm: stormAlert, krakenWarn: st.krakenArriveS !== null, krakenOn: st.kraken !== null }));
   // Brújula (M5.5): visible salvo con un preset fijado (capturas). Rumbo = dirección horizontal de la cámara.
   compass.setVisible(!rig.isPinned);
   if (!rig.isPinned) {
@@ -694,6 +727,22 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     appPhase() {
       return appPhase;
+    },
+    resultsVisible() {
+      return results.visible;
+    },
+    /** Fuerza el fin de partida (solo pruebas): derrota por estructura o victoria en el estado vivo. */
+    forceEnd(kind: 'won' | 'lost') {
+      const st = sim.getState();
+      if (kind === 'lost') {
+        st.hull.structure = 0;
+        stepTicks(1);
+      } else {
+        st.phase = 'won';
+      }
+    },
+    renderMemory() {
+      return { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
     },
     pointerLockRequests() {
       return pointerLockRequests;
@@ -937,6 +986,30 @@ function flow(event: FlowEvent): void {
   if (next === appPhase) return;
   appPhase = next;
   syncPhase();
+}
+
+/** Resumen de la partida para la pantalla de resultados; null mientras sigue. */
+function summaryOf(st: GameState): RunSummary | null {
+  if (st.phase === 'playing') return null;
+  const me = st.players.find((p) => p.id === LOCAL_PLAYER_ID);
+  return {
+    outcome: st.phase,
+    timeS: st.timeS,
+    holesOpened: runStats.holesOpened,
+    holesPatched: runStats.holesPatched,
+    enemiesKilled: runStats.enemiesKilled,
+    doubloons: me?.inventory.doubloons ?? 0,
+    structure: Math.max(0, Math.round(st.hull.structure)),
+    kraken: runStats.kraken(st.phase),
+  };
+}
+
+/** Nueva partida desde los resultados (Otra vez / Misma semilla): sin cambiar de fase, con el puntero pedido por el clic. */
+function playAgain(seed: number): void {
+  currentSeed = seed;
+  setLook('clear');
+  requestLock();
+  void restartGame();
 }
 
 /** Zarpar: semilla (vacía = aleatoria), nueva Simulation con dispose de la anterior, y bloqueo del puntero. */

@@ -1187,3 +1187,54 @@ No hecho (límites):
   - Esc con el bloqueo activo lo consume el navegador: la pausa se activa al soltar el bloqueo (verificado en
     headless con el Esc del test, que llega a la página sin bloqueo).
   - Sin revisión humana de las capturas ni de la sensación del título.
+
+## M13.2 y M13.4 · HUD, fin de partida, resultados y cómo jugar (cliente)
+
+- Escala del HUD: `main.ts` fija `--hz = min(vw, vh) / 720` y `index.html` aplica `zoom: var(--hz)` a los elementos
+  de partida colgados de `body` (no a los `.sos-ui`). El HUD usa px internos; con el zoom escala de forma uniforme.
+  No se convirtió cada px a `--u`: es una decisión de implementación (ver NO hecho).
+- Línea de ayuda: se mueve a `left:12px; bottom:12px; max-width:300px` (dos líneas), sin solapar la barra de vida.
+  Es solo de modo prueba/DEV (`installHud` solo si `flyAllowed`), igual que el panel de depuración; en producción
+  no se crea.
+- Avisos (`src/client/ui/alerts.ts`): tormenta (`sim.stormAt`) y kraken (aviso `krakenArriveS` o kraken en el agua),
+  con icono SVG y texto. La vía de agua también lleva icono. `alertsOf` es puro (unitario).
+- Sin HUD (tecla H, solo en `playing`): alterna `body.no-hud`, que oculta los elementos de partida; los menús
+  (`.sos-ui`) siguen.
+- Fin de partida (`src/client/ui/results.ts`): al cambiar `st.phase` (won/lost) se muestra la cinemática de 5 s
+  (texto sobre la escena, sin fuegos artificiales ni cámara especial: versión sencilla) y luego los resultados.
+  `RunStats` cuenta agujeros abiertos/parcheados y enemigos (`EnemyKilled`) a partir de los eventos; el kraken:
+  no apareció (sin `KrakenWarning`/`TentacleWarn`), repelido (`KrakenRetreat`) o ganó (aparece, pierde la partida,
+  sin retirada). Doblones y estructura final salen del estado.
+- Rango (`rankOf`): derrota = "Comida de peces"; victoria: "Almirante" si estructura ≥ 80 y tiempo < 1500 s; si no,
+  "Capitán" con estructura ≥ 40, y "Grumete". Los umbrales de Capitán y Grumete no están en el plan: decisión propia
+  (constantes en `tuning.ts`, `ui`).
+- Botones: "Otra vez" (semilla nueva), "Misma semilla", "Menú" (título). Con los resultados visibles, la
+  entrada se bloquea salvo R, y el puntero se libera. La pérdida del bloqueo no pausa mientras se ven.
+- "Cómo jugar": pantalla con los controles y los cuatro consejos del plan (el primero es el del plan). Accesible desde
+  el título y desde la pausa.
+- Hooks nuevos (solo pruebas): `resultsVisible()`, `forceEnd('won'|'lost')` (derrota: estructura a 0 y un tick;
+  victoria: `phase = 'won'` directo en el estado), `renderMemory()` (`renderer.info.memory`).
+- Medidas e2e:
+  - `tests/e2e/hud.spec.ts` (4): a 1280×720, 1920×1080 y 2560×1080, los textos del HUD están en la ventana, no
+    cortados y no se solapan; con tormenta (semilla 1, t=500 s). Además, H oculta y muestra el HUD.
+    Comprobado: con la posición antigua de la línea de ayuda el test falla ("Click: capturar ratón … solapa con 100 / 100").
+  - `tests/e2e/flow.spec.ts` (4): título → jugar → derrota forzada → resultados → "Otra vez" con semilla distinta y sin
+    recarga; "Misma semilla" y "Menú"; victoria forzada con "VICTORIA"; "Cómo jugar" con 4 consejos; tres reinicios
+    con memoria dentro de ±5 %: geometrías 79 → 79/79/80, texturas 9 → 9, nodos de audio 36 → 38/38/36 (tolerancia 5 %
+    o 10 nodos).
+- Unitarios: `tests/unit/results.test.ts` (7): rango, reloj, cinemática, conteo de eventos, kraken y avisos.
+- Defectos plantados y revertidos (comprobados en rojo):
+  - (1) `restartGame` añade 20 geometrías sin liberar por reinicio → el test de fugas falla: geometrías 142 frente a
+    base 122 (tolerancia 5 %). Revertido; `main.ts` sin DEFECTO.
+  - (2) Línea de ayuda en su posición antigua → el test de solape de HUD falla. Revertido.
+- Capturas en `captures/M13/`: `hud-1280x720.png`, `hud-1920x1080.png`, `hud-2560x1080.png` (con el aviso de
+  tormenta), `resultados-derrota-1280x720.png`. Vistas: el aviso de tormenta se lee con icono y texto; la línea de
+  ayuda ya no choca con la barra de vida; a 2560×1080 el HUD se ve más grande. PENDIENTE DE REVISIÓN HUMANA.
+- NO hecho (M13.2 y M13.4):
+  - Escala: el HUD escala con zoom desde `--hz`, pero los px internos no pasan a `--u`.
+  - Cinemática: versión sencilla (texto de 5 s); no hay fuegos artificiales en el puerto ni cámara a la mástil.
+  - Litros achicados (§2.9): no hay evento de achique en la sim; no se muestra.
+  - Enemigos "noqueados": se cuentan `EnemyKilled` (abatidos), no un estado de noqueo.
+  - Cómo jugar: los consejos 2-4 son propios (el plan solo da el primero); conviene revisarlos con diseño.
+  - Solo se verifica el HUD en la escena con tormenta (semilla 1); no se prueba el aviso de kraken ni el de vía de agua
+    en el mismo test de layout.

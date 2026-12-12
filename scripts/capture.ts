@@ -10,7 +10,7 @@
  * `--milestone M8` (M8.4): captures/M8/swing-{windup,impact,recover}.png, golpe del remo contra el saco.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
@@ -775,6 +775,28 @@ async function captureLanternAndSpyglass(browser: Browser, baseUrl: string, outD
   await probe.close();
 }
 
+/**
+ * Grabación de 30 s del máster con tormenta y kraken (semilla 2), para escucha humana: captures/M12/ambiente.webm.
+ * Pendiente de escucha humana: esto no dice que suene bien. Se guardan también las medidas del audio.
+ */
+async function captureAudioRecording(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+  watchPage(page, failures);
+  await page.goto(`${baseUrl}?seed=2`);
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+  await page.locator('#game').click();
+  await page.waitForFunction(() => window.__game?.audio()?.state === 'running', undefined, { timeout: 10_000, polling: 100 });
+  await page.evaluate(() => window.__game!.setTime(800));
+  await page.waitForTimeout(1000);
+  const b64 = await page.evaluate(() => window.__game!.audioRecord(30));
+  const file = resolve(outDir, 'ambiente.webm');
+  writeFileSync(file, Buffer.from(b64, 'base64'));
+  const stats = await page.evaluate(() => window.__game!.audio());
+  console.log(`audio: ${file} (30 s, master ${JSON.stringify(stats?.peak.master)} pico lineal, nodos ${stats?.liveNodes}, voces ${stats?.voices})`);
+  console.log('audio: PENDIENTE DE ESCUCHA HUMANA. No se ha evaluado si suena bien.');
+  await page.close();
+}
+
 async function main(): Promise<void> {
   const milestone = parseMilestone(process.argv.slice(2));
   const outDir = resolve(ROOT, 'captures', milestone);
@@ -823,6 +845,8 @@ async function main(): Promise<void> {
     } else if (milestone === 'M11') {
       await captureMirrorScenes(browser, baseUrl, outDir, failures);
       await captureLanternAndSpyglass(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M12') {
+      await captureAudioRecording(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

@@ -1,6 +1,7 @@
 /** Ganchos de prueba expuestos como `window.__game`. Se instalan solo desde main.ts en DEV o VITE_TEST=1. */
 import * as THREE from 'three';
 import type { LookName } from '../shared/lookPresets';
+import type { AudioStats } from './audio/audioEngine';
 import type { CameraPresetName } from './render/camera';
 import type { Ocean, OceanParams } from './render/ocean';
 import type { SkyDome } from './render/sky';
@@ -85,6 +86,10 @@ export interface GameHooks {
   giveItems(defIds: readonly string[]): void;
   /** Instala una mejora del barco sin pasar por el montaje (solo pruebas, M11.3): farol, catalejo, bomba... */
   installUpgrade(defId: string): void;
+  /** Medidas del audio (M12.1): estado del contexto, nodos vivos, voces y picos/RMS por bus. null antes del primer gesto. */
+  audio(): AudioStats | null;
+  /** Graba `seconds` s del máster con MediaRecorder y devuelve el WebM en base64 (M12.1). */
+  audioRecord(seconds: number): Promise<string>;
   /** Pulsa o suelta el botón primario (golpe) del jugador local, como un clic izquierdo (solo pruebas). */
   primary(on: boolean): void;
   /** Efectos de golpe disparados (M8.4): contadores y registro por tick de sim. */

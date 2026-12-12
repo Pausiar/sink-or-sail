@@ -63,6 +63,7 @@ import { floorLevelAt } from '../sim/items/pickups';
 import { pickInteractable } from '../sim/player/interaction';
 import { SHIP_SHAPE } from '../sim/ship/shipShape';
 import { PointerLockInput } from './input/pointerLock';
+import { AudioEngine, type AudioFrame } from './audio/audioEngine';
 import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
 import {
@@ -250,6 +251,11 @@ function heldWeapon(p: PlayerState): WeaponStats {
 const timingOf = (p: PlayerState) => swingTiming(heldWeapon(p).swingS);
 /** Tiempo (s) de render del último frame: el efecto de golpe avanza con él. 0 en las llamadas de prueba. */
 let frameDeltaS = 0;
+// Audio (PLAN.md M12.1): el contexto se crea en el primer gesto; el motor solo lee el estado de la sim.
+const audio = new AudioEngine(1);
+const unlockAudio = (): void => audio.unlock();
+document.addEventListener('pointerdown', unlockAudio, { capture: true });
+document.addEventListener('keydown', unlockAudio, { capture: true });
 /** Eventos de la sim desde la última lectura del hook `events()` (acotado: no crece si nadie lo lee). */
 const eventLog: SimEvent[] = [];
 // Mundo visual (M5.4): islas, rocas y puerto con el mismo WorldSpec que usa la sim para sus colisores.
@@ -743,6 +749,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
       // itemDef lanza si el id no existe: los ids vienen del código de la prueba.
       for (const id of defIds) addToSlots(me.inventory, { defId: itemDef(id as ItemDefId).id, liters: 0 });
     },
+    audio() {
+      return audio.stats();
+    },
+    audioRecord(seconds: number) {
+      return audio.record(seconds);
+    },
     installUpgrade(defId: string) {
       const id = itemDef(defId as ItemDefId).id;
       const st = sim.getState();
@@ -795,5 +807,37 @@ function frame(now: number): void {
   }
 
   render(Math.min(1, acc / DT));
+  const af = audioFrame(paused || restarting ? 0 : frameDelta);
+  if (af) audio.update(af);
+}
+
+/** Datos del audio de este frame, leídos de la sim y de la cámara. Solo lectura. */
+function audioFrame(dtS: number): AudioFrame | null {
+  const st = sim.getState();
+  if (!st.ship) return null;
+  const q = st.ship.quat;
+  const rollRad = Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+  const cam = camera.position;
+  let shoreDistM: number | null = null;
+  let nearIsland: { x: number; z: number } | null = null;
+  for (const isl of world.islands) {
+    const d = Math.hypot(isl.x - cam.x, isl.z - cam.z) - isl.r;
+    if (shoreDistM === null || d < shoreDistM) {
+      shoreDistM = d;
+      nearIsland = { x: isl.x, z: isl.z };
+    }
+  }
+  camera.getWorldDirection(compassFwd);
+  return {
+    dtS,
+    stormOn: sim.stormAt(st.timeS) !== null,
+    krakenOn: st.kraken !== null,
+    apparentWindSpeedMs: st.controls.apparentWindSpeedMs,
+    rollRad,
+    shipVel: st.ship.linvel,
+    shoreDistM,
+    nearIsland,
+    listener: { pos: { x: cam.x, y: cam.y, z: cam.z }, fwd: { x: compassFwd.x, y: compassFwd.y, z: compassFwd.z } },
+  };
 }
 requestAnimationFrame(frame);

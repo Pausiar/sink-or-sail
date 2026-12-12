@@ -1067,3 +1067,29 @@ No hecho (límites):
 - Catalejo: `compass-no-spyglass` (0 marcas) y `compass-spyglass` (1 marca: "isla 896 m"). Al verlo, la marca de isla se
   solapaba con la etiqueta del puerto (misma fila); se movió a su propia fila y la cinta pasó de 52 a 64 px.
 - Hook de pruebas `installUpgrade(defId)` (solo pruebas): instala una mejora sin pasar por el montaje.
+
+## M12.1–M12.2 · Motor de audio y ambiente (cliente, sin archivos)
+
+- Motor (`src/client/audio/audioEngine.ts`): el `AudioContext` se crea en el primer `pointerdown` o `keydown` (no antes).
+  Buses music/sfx/ambience/ui → máster (0,7) → limitador (compresor, umbral −1 dBFS, ratio 20; aproxima un limitador de
+  cresta, no lo es). Un `AnalyserNode` por bus y en la salida. `NodeLedger` cuenta y libera cada nodo.
+- Voces: `VoicePool` con tope 32; al llenarse roba la más silenciosa si la nueva suena más, si no no suena (`mix.ts`).
+- Oyente: `AudioListener` en la cámara. Rompientes en un `PannerNode` HRTF en la isla más cercana.
+- Ambiente: mar = ruido rosa (Paul Kellet) en paso banda 260 Hz con modulación de 0,08 Hz; rompientes = ruido grave
+  en el panner, según la distancia a la orilla (`breakerGain`). Viento = ruido en paso banda (300–2000 Hz según el
+  viento aparente) y silbido de jarcia por encima de 12 m/s. Crujidos = sierra FM + golpe de ruido, disparados con
+  `creakIntensity` (escora y aceleración) y un generador determinista (mulberry32, semilla 1 en cliente).
+- El audio solo lee estado (`controls.apparentWindSpeedMs`, `ship.quat`, `ship.linvel`, `stormAt`, `kraken`) y la
+  cámara. No escribe en la sim ni usa su reloj.
+- Medidas (e2e `tests/e2e/audio.spec.ts`, semillas 1 y 2): arranque tras el gesto `running`; RMS máster > 0 con el
+  mar; nodos vivos y voces acotados en 60 s de sim con audio activo (lotes de 6 s); pico del máster en tormenta +
+  kraken (semilla 2, t=800 s) −9,8 dBFS; RMS de ambiente en tormenta / calma = 3,96 (> 2).
+- Unitarios: `tests/unit/audioMix.test.ts` (11): mapeos, tope de voces con robo, generador.
+- Hook: `__game.audio()` (estado, nodos vivos, voces, storm/kraken del último frame, picos y RMS por bus) y
+  `__game.audioRecord(s)` (WebM base64). Solo DEV/VITE_TEST.
+- Grabación: `captures/M12/ambiente.webm` (30 s, opus estéreo, pico −8,9 dBFS según ffmpeg). La cabecera WebM no lleva
+  duración (MediaRecorder no la escribe). PENDIENTE DE ESCUCHA HUMANA: no se ha evaluado si suena bien.
+- Defectos plantados y revertidos: (1) fuga de nodos en `creaks.ts` (no libera): e2e de nodos falla (35 > 14).
+  (2) pool sin tope en `mix.ts`: el unitario falla tras reforzar la prueba del tope (antes pasaba: no probaba la
+  voz 33).
+- Gates: tsc OK; purity OK (61 archivos); vitest 63 archivos / 540 tests OK; build OK; scene-audit 0; playwright 26/26.

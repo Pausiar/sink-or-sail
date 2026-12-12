@@ -10,6 +10,8 @@ import type { SimulationState } from '../simulation';
 import type { HoleState, PlayerState, WorldObjectState, ChestState, ShipPose } from '../core/state';
 import type { Enemy as EnemyState } from '../enemies/enemyCommon';
 import { canSwing } from '../combat/melee';
+import { tentacleTargets } from '../director/seaThreats';
+import { hullHalfWidthAt } from '../ship/shipShape';
 import type { Vec3 } from '../physics/buoyancy';
 import { DECK_LAYOUT } from '../physics/deckWorld';
 import { DECK_INTERACTABLES, pickInteractable, raySphereT } from '../player/interaction';
@@ -379,6 +381,9 @@ export class SailorBot {
   private wStuck = 0;
   /** Combate del explorador (M9.6): ticks hasta el siguiente golpe. */
   private swingCd = 0;
+  /** Kraken (M10.5): tentáculo al que el bot se está defendiendo (null si ninguno). */
+  private tentacleId: number | null = null;
+  private tentacleSide: number | null = null;
   private swimIdx = 0;
   private climbTicks = 0;
   private lootTarget: { kind: 'obj' | 'chest'; id: number } | null = null;
@@ -471,6 +476,11 @@ export class SailorBot {
     const needBail = this.bailing && bucketKnown(s, p) && (!needRepair || hull.floodL > B.bailCriticalL);
 
     if (p.station?.type === 'helm') {
+      // Kraken (M10.5): un tentáculo golpeable justo ahora pide cubierta; se suelta el timón (una pulsación de E).
+      if (tentacleTargets(s).length > 0) {
+        f.interact = !p.interactHeld;
+        return f;
+      }
       // El explorador suelta el timón para fondear o desembarcar (una pulsación de E).
       if (this.mode === 'explorer' && this.phase !== 'sail') {
         f.interact = !p.interactHeld;
@@ -511,6 +521,9 @@ export class SailorBot {
       return f;
     }
 
+    // Kraken (M10.5): un tentáculo alzado en la borda se golpea con el remo antes que cualquier otra tarea.
+    if (this.defendTentacle(s, p, f)) return f;
+
     if (needRepair) {
       this.repair(s, p, holes, f);
     } else if (needBail) {
@@ -521,6 +534,53 @@ export class SailorBot {
       this.toHelm(p, f);
     }
     return f;
+  }
+
+  /**
+   * Defensa contra el kraken desde cubierta (M10.5): al tentáculo alzado más cercano (aviso o golpe, la sim ya lo
+   * marca como golpeable) se va a la borda de su mismo lado, a la altura de su z, y se le golpea con el remo cuando
+   * está alineado y en alcance. true si ha tomado la entrada del tick.
+   */
+  private defendTentacle(s: SimulationState, p: PlayerState, f: PlayerInputFrame): boolean {
+    // El enfriamiento del remo baja aquí también: solo lo baja fight(), y sin esto el bot no volvería a golpear.
+    this.swingCd = Math.max(0, this.swingCd - 1);
+    const targets = tentacleTargets(s);
+    if (targets.length === 0) return false;
+    // Objetivo fijo mientras sea golpeable: si cambiara cada tick, el bot oscilaría entre dos tentáculos.
+    let best = targets.find((t) => t.id === this.tentacleId);
+    if (!best) {
+      best = targets[0]!;
+      let bestD = Infinity;
+      // El costado de la última elección manda: si el bot cambiara de costado con cada tentáculo oculto, no llegaría.
+      const mySide = this.tentacleSide ?? (Math.sign(p.localPos.x) || 1);
+      for (const t of targets) {
+        // Mismo costado primero: cruzar la cubierta (palo, escotilla) no está resuelto en el bot.
+        const cross = Math.sign(t.center.x) === mySide ? 0 : 1000;
+        const d = dist2({ x: p.localPos.x, z: p.localPos.z }, { x: t.center.x, z: t.center.z }) + cross;
+        if (d < bestD) {
+          bestD = d;
+          best = t;
+        }
+      }
+      this.tentacleId = best.id;
+      this.tentacleSide = Math.sign(best.center.x) || 1;
+    }
+    const side = Math.sign(best.center.x) || 1;
+    const half = hullHalfWidthAt(SHIP_SHAPE.deckY, best.center.z);
+    const stand: Pt = { x: side * (half - B.tentacleStandInM), z: best.center.z };
+    const here: Pt = { x: p.localPos.x, z: p.localPos.z };
+    if (dist2(here, stand) > B.tentacleReachM) {
+      this.walkTo(p, stand, false, f);
+      return true;
+    }
+    this.aim(p, best.center, f);
+    // Alineado cuando el giro pedido ya es pequeño (la mirada llega en pocos pasos).
+    const aligned = Math.abs(f.lookYawDelta) < 0.03 && Math.abs(f.lookPitchDelta) < 0.03;
+    if (aligned && this.swingCd === 0 && canSwing(p)) {
+      f.primary = true;
+      this.swingCd = B.tentacleSwingTicks;
+    }
+    return true;
   }
 
   /** Suma la distancia horizontal recorrida, para cambiar de bordo cada tackSpacingM. */

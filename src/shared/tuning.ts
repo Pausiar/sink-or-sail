@@ -545,6 +545,12 @@ export const TUNING = {
    * tiempos en s, litros en L. Los ganancias de control son del bot, no de la física.
    */
   sailorBot: {
+    /** Kraken (M10.5): distancia del pie del bot a la borda, en el lado del tentáculo (m). */
+    tentacleStandInM: 0.2,
+    /** Kraken (M10.5): a esta distancia (m) del punto de pie el bot ya está en posición de golpear. */
+    tentacleReachM: 0.8,
+    /** Kraken (M10.5): ticks entre golpes del bot al tentáculo (un golpe de remo cada 2/3 s). */
+    tentacleSwingTicks: 40,
     /** Bordos: si el rumbo directo al puerto queda a menos de tackTriggerDeg del viento real, se alterna ±tackAngleDeg. */
     tackTriggerDeg: 50,
     tackAngleDeg: 55,

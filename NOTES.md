@@ -877,3 +877,54 @@ Capturas actuales (`captures/M10/`):
 Pruebas: tsc, purity, vitest 56/485, build, scene-audit exit 0, e2e 21/21 (una vez). Draw calls 90-113 (tope 250).
 No verificado: oscurecimiento del agua sin disco (solo se aprecia con la sombra); el destello no tiene una captura con
 rayo visible.
+
+## M10.5 · Balance completo (medición y ajuste)
+
+Medición con todo activado (semillas 1-60, `npm run sim`). Causa atribuida = fuente del daño dominante en los últimos
+3 min (`TentacleStrike` = kraken, `SharkRam` = tiburón, `HoleOpened` = mar).
+
+Línea base (antes de la defensa del bot):
+- explorer: 8/60 victorias (13,3 %); kraken apareció en 30; derrotas por kraken 17; medio 22,37 min.
+- sailor: 13/30 en semillas 1-30 (M10.3); derrotas por kraken 14 de 16 con kraken presente.
+
+Defensa del bot contra el kraken (`src/sim/bots/sailorBot.ts`, `defendTentacle`): en cubierta, al tentáculo golpeable
+(warn|retract) del mismo costado; el bot va a la borda (`tentacleStandInM` 0,2 m por dentro) y golpea con el alcance.
+Errores encontrados y corregidos al medir: (1) el bot oscilaba entre dos tentáculos (objetivo fijo por id y costado);
+(2) `swingCd` solo bajaba en `fight()`; (3) `dist2` del bot es distancia euclídea, no al cuadrado (`tentacleReachM` 0,8 m);
+(4) el bot golpea con puños (no lleva remo en el harness): 40 PV del tentáculo son ~10 golpes de puño, así que el
+efecto es limitado. Con remo serían ~3.
+
+Resultados finales (60 semillas, defensa corregida, tuning del director sin cambios):
+| bot | victorias | causa de derrota (kraken / tiburón / mar) | kraken presente → derrotas por kraken | tiempo medio |
+|---|---|---|---|---|
+| explorer | 8/60 (13,3 %) | 16 / 3 / 20 (+13 por tiempo) | 30 presentes, 16 perdidas por kraken (53 %) | 22,35 min |
+| sailor | 31/60 (51,7 %) | 6 / 3 / 20 | 28 presentes, 6 de 26 derrotas (23 %) | 15,99 min |
+
+Llegada a la isla (explorer, medición final): 43 de 60 partidas con al menos una visita completa (72 %). El sailor no
+visita islas (0).
+
+Criterios (PLAN.md M10.5):
+- victoria del bot 55–80 %: explorer 13,3 % (no), sailor 51,7 % (no, cerca).
+- ≥ 40 % de las derrotas con kraken presente atribuibles al kraken: explorer 53 % (sí), sailor 23 % (no).
+- tiempo medio 21–29 min: explorer 22,35 min (sí), sailor 15,99 min (no).
+
+Hundimientos del sailor sin kraken (semillas 8, 17, 30): la causa es daño de tiburón (SharkRam: 39, 9 y 36 eventos de
+daño por tiburón en los últimos 3 min y 12, 8 y 22 agujeros de mar en total). No hay tormenta atribuida: la tormenta
+sube el oleaje pero el daño que hunde es de tiburón.
+
+Ajuste de tuning: una iteración. Intervalo de tiburones 70–120 s → 100–160 s: sailor 31/60 (igual), daño de tiburón
+691 → 530, sin mejora de victorias. Revertido (los valores vuelven a 70/120). No hubo más iteraciones: la causa
+dominante de derrota ya no es el kraken ni el tiburón sino el mar (agujeros y agua en la bodega), y ese número está
+fuera de §2.6 y del director.
+
+Tuning añadido (bot, no §2.6): `sailorBot.tentacleStandInM` 0,2, `tentacleReachM` 0,8, `tentacleSwingTicks` 40.
+
+Prueba: `tests/unit/sailorKraken.test.ts` (semilla 5: el bot golpea a un tentáculo antes de 16 min). Defecto plantado
+(`defendTentacle` devuelve false): falla con 0 golpes. Revertido.
+
+No hecho / no resuelto:
+- Los criterios de victoria (55–80 %) y de tiempo del sailor (21–29 min) no se cumplen. No relajados.
+- El bot no lleva remo: la defensa usa puños.
+- El cruce de cubierta para llegar al tentáculo de otro costado no está resuelto.
+- Las derrotas por mar (agua en la bodega) son la causa principal y quedan fuera de §2.6 y del director.
+- Sin commit ni push. Gates: tsc OK; purity OK; vitest 57/486 OK; build OK; scene-audit exit 0. Cliente no tocado: sin e2e.

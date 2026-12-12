@@ -104,6 +104,15 @@ interface SailorResult {
   hits: number;
   /** Fase final del bot (diagnóstico por semilla, M9.6). */
   botPhase: string;
+  /** M10.5: el kraken llegó a la partida (true) y en qué instante de sim (min), o null. */
+  krakenSeen: boolean;
+  krakenMin: number | null;
+  /** Causa atribuida de la derrota: fuente del daño dominante en los últimos 3 min; 'tiempo' si no hubo derrota. */
+  cause: 'kraken' | 'shark' | 'mar' | 'tiempo' | 'victoria';
+  /** Daño por fuente en toda la partida (eventos): tentáculos, tiburones, otros agujeros. */
+  dmgKraken: number;
+  dmgShark: number;
+  dmgSea: number;
 }
 
 /** Partida completa con el bot de navegación para una semilla. Sin jugadores humanos. */
@@ -129,19 +138,37 @@ async function runSailor(seed: number, mode: BotMode): Promise<SailorResult> {
   let maxFlood = 0;
   let kos = 0;
   let hits = 0;
+  let krakenMin: number | null = null;
+  // Daño por fuente con su instante (s de sim), para atribuir la derrota.
+  const dmg: { t: number; src: 'kraken' | 'shark' | 'sea' }[] = [];
   for (let i = 0; i < maxTicks; i++) {
     inputs.set(0, bot.frame(sim.getState()));
     sim.step(inputs);
+    const tNow = sim.getState().timeS;
     for (const e of sim.drainEvents()) {
       if (e.type === 'HoleOpened') holes += 1;
       if (e.type === 'PlayerKo') kos += 1;
       if (e.type === 'PlayerHit') hits += 1;
+      if (e.type === 'TentacleWarn' && krakenMin === null) krakenMin = tNow / 60;
+      if (e.type === 'TentacleStrike') dmg.push({ t: tNow, src: 'kraken' });
+      if (e.type === 'SharkRam') dmg.push({ t: tNow, src: 'shark' });
+      if (e.type === 'HoleOpened') dmg.push({ t: tNow, src: 'sea' });
     }
     const st = sim.getState();
+    if (st.kraken && krakenMin === null) krakenMin = tNow / 60;
     if (st.hull.floodL > maxFlood) maxFlood = st.hull.floodL;
     if (st.phase !== 'playing') break;
   }
   const st = sim.getState();
+  const endS = st.timeS;
+  const recent = dmg.filter((d) => d.t >= endS - 180);
+  const tally = { kraken: 0, shark: 0, sea: 0 } as Record<'kraken' | 'shark' | 'sea', number>;
+  for (const d of recent) tally[d.src] += 1;
+  const order = (Object.keys(tally) as ('kraken' | 'shark' | 'sea')[]).sort((a, b) => tally[b] - tally[a]);
+  const dominant: 'kraken' | 'shark' | 'sea' = order[0] ?? 'sea';
+  const cause: SailorResult['cause'] =
+    st.phase === 'won' ? 'victoria' : st.phase !== 'lost' ? 'tiempo' : dominant === 'sea' || tally[dominant] === 0 ? 'mar' : dominant;
+  const count = (src: 'kraken' | 'shark' | 'sea') => dmg.filter((d) => d.src === src).length;
   const me = st.players.find((q) => q.id === 0);
   const stats = bot.explorerStats();
   return {
@@ -162,6 +189,12 @@ async function runSailor(seed: number, mode: BotMode): Promise<SailorResult> {
     kos,
     hits,
     botPhase: bot.phaseName(),
+    krakenSeen: krakenMin !== null,
+    krakenMin: krakenMin === null ? null : Number(krakenMin.toFixed(2)),
+    cause,
+    dmgKraken: count('kraken'),
+    dmgShark: count('shark'),
+    dmgSea: count('sea'),
   };
 }
 

@@ -385,6 +385,7 @@ function stepOnce(): void {
   if (pose) shipView.pushTick(pose, sim.getState().controls);
   // Eventos del tick: salpicaduras (M6.6) y registro para el hook events(). drainEvents vacía la cola de la sim.
   const events = sim.drainEvents();
+  audio.handleEvents(events);
   // Efectos de golpe (M8.4) en el mismo paso que el evento: el golpe marca el swing y dispara FX.
   const after = sim.getState();
   const meA = after.players.find((q) => q.id === LOCAL_PLAYER_ID);
@@ -828,10 +829,17 @@ function audioFrame(dtS: number): AudioFrame | null {
     }
   }
   camera.getWorldDirection(compassFwd);
+  const storm = sim.stormAt(st.timeS);
   return {
     dtS,
-    stormOn: sim.stormAt(st.timeS) !== null,
+    simTimeS: st.timeS,
+    storm: storm ? { startS: storm.startS, durationS: storm.durationS } : null,
+    stormOn: storm !== null,
     krakenOn: st.kraken !== null,
+    krakenWarn: st.krakenArriveS !== null,
+    shipPos: st.ship.pos,
+    shipQuat: st.ship.quat,
+    holes: st.hull.holes,
     apparentWindSpeedMs: st.controls.apparentWindSpeedMs,
     rollRad,
     shipVel: st.ship.linvel,

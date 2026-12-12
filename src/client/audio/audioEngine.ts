@@ -1,29 +1,44 @@
-// Motor de audio del cliente (PLAN.md M12.1 y M12.2). Solo lee estado y eventos de la sim; nunca la modifica ni usa su
+// Motor de audio del cliente (PLAN.md M12.1 a M12.4). Solo lee estado y eventos de la sim; nunca la modifica ni usa su
 // reloj. El AudioContext se crea en el primer gesto del usuario (unlock), no antes: así el navegador lo deja arrancar.
+import type { SimEvent } from '../../sim/simulation';
 import { createBuses, setBusVolume, type Buses } from './buses';
 import { Creaks } from './creaks';
 import { NodeLedger } from './ledger';
 import { makePinkBuffer, makeWhiteBuffer } from './noise';
 import { OceanAmbience } from './ocean';
-import { creakIntensity, mulberry32, VoicePool, type BusName } from './mix';
+import { Sequencer, type Intensity, type MusicState } from './music';
+import { creakIntensity, mulberry32, PITCH_JITTER_STEPS, type BusName } from './mix';
+import { SfxPlayer } from './sfx';
+import { Synth, type Pos } from './synth';
 import { WindAmbience } from './wind';
+import { Weather } from './weather';
 
 /** Lo que el audio necesita cada frame, leído del estado de la sim y de la cámara (nunca escrito). */
 export interface AudioFrame {
   readonly dtS: number;
+  /** Reloj de la sim (s): los destellos y los truenos salen de él. */
+  readonly simTimeS: number;
   readonly stormOn: boolean;
-  /** Hay kraken en el mar (para la escena de pruebas y la música de M12.4). */
+  /** Tormenta activa (para los destellos) o null. */
+  readonly storm: { readonly startS: number; readonly durationS: number } | null;
+  /** Hay kraken en el mar, o su aviso activo. */
   readonly krakenOn: boolean;
+  readonly krakenWarn: boolean;
   readonly apparentWindSpeedMs: number;
   /** Ángulo de escora del barco (rad), de su orientación. */
   readonly rollRad: number;
+  /** Pose del barco (mundo): posición y cuaternión. */
+  readonly shipPos: Pos;
+  readonly shipQuat: { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
   /** Velocidad lineal del barco (m/s). */
   readonly shipVel: { readonly x: number; readonly y: number; readonly z: number };
+  /** Agujeros abiertos del casco (estado): cada uno tiene su chorro en bucle. */
+  readonly holes: readonly { readonly slotId: number; readonly size: 'small' | 'medium' | 'large' }[];
   /** Distancia a la orilla más cercana (m), o null si no hay islas. */
   readonly shoreDistM: number | null;
   readonly nearIsland: { readonly x: number; readonly z: number } | null;
   /** Oyente: posición y dirección de mirada (mundo). */
-  readonly listener: { readonly pos: { readonly x: number; readonly y: number; readonly z: number }; readonly fwd: { readonly x: number; readonly y: number; readonly z: number } };
+  readonly listener: { readonly pos: Pos; readonly fwd: Pos };
 }
 
 export type MeterName = BusName | 'master';
@@ -32,6 +47,9 @@ export interface AudioStats {
   readonly state: AudioContextState | 'none';
   readonly liveNodes: number;
   readonly voices: number;
+  /** Chorros de agujero sonando (un bucle por agujero abierto). */
+  readonly holeLoops: number;
+  readonly music: MusicState | null;
   /** Último frame: tormenta y kraken activos. */
   readonly stormOn: boolean;
   readonly krakenOn: boolean;
@@ -41,20 +59,41 @@ export interface AudioStats {
 }
 
 const METERS: readonly MeterName[] = ['master', 'music', 'sfx', 'ambience', 'ui'];
+/** Distancia (m) a la orilla desde la que la música pasa a la capa de isla. */
+const ISLAND_MUSIC_M = 80;
+
+/** Rota un vector por un cuaternión (x, y, z, w): v' = v + 2w(q×v) + 2q×(q×v). */
+export function rotateByQuat(v: Pos, q: { x: number; y: number; z: number; w: number }): Pos {
+  const cx = q.y * v.z - q.z * v.y;
+  const cy = q.z * v.x - q.x * v.z;
+  const cz = q.x * v.y - q.y * v.x;
+  const dx = q.y * cz - q.z * cy;
+  const dy = q.z * cx - q.x * cz;
+  const dz = q.x * cy - q.y * cx;
+  return {
+    x: v.x + 2 * (q.w * cx + dx),
+    y: v.y + 2 * (q.w * cy + dy),
+    z: v.z + 2 * (q.w * cz + dz),
+  };
+}
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private buses: Buses | null = null;
   private readonly ledger = new NodeLedger();
-  private readonly pool = new VoicePool();
   private ocean: OceanAmbience | null = null;
   private wind: WindAmbience | null = null;
   private creaks: Creaks | null = null;
+  private synth: Synth | null = null;
+  private sfx: SfxPlayer | null = null;
+  private weather: Weather | null = null;
+  private sequencer: Sequencer | null = null;
+  private ship: { pos: Pos; quat: { x: number; y: number; z: number; w: number } } | null = null;
   private prevRoll: number | null = null;
   private prevVel: { x: number; y: number; z: number } | null = null;
-  private lastFrame = { stormOn: false, krakenOn: false };
   private heelRateRadS = 0;
   private accelMs2 = 0;
+  private lastFrame = { stormOn: false, krakenOn: false };
   private readonly rng: () => number;
 
   constructor(seed = 1) {
@@ -77,22 +116,46 @@ export class AudioEngine {
     const ctx = new Ctor();
     this.ctx = ctx;
     const own = this.ledger.own;
+    const free = (n: AudioNode): void => this.ledger.free(n);
     this.buses = createBuses(ctx, ctx.destination, own);
     const white = makeWhiteBuffer(ctx, 2, this.rng);
     const pink = makePinkBuffer(ctx, 4, this.rng);
-    this.ocean = new OceanAmbience(ctx, this.buses.inputs.ambience, pink, own);
-    this.wind = new WindAmbience(ctx, this.buses.inputs.ambience, white, own);
-    this.creaks = new Creaks(ctx, this.buses.inputs.ambience, white, this.pool, this.ledger, this.rng);
+    const amb = this.buses.inputs.ambience;
+    this.ocean = new OceanAmbience(ctx, amb, pink, own);
+    this.wind = new WindAmbience(ctx, amb, white, own);
+    this.synth = new Synth(ctx, own, free, this.buses.inputs.sfx, white, this.rng, PITCH_JITTER_STEPS);
+    this.creaks = new Creaks(ctx, amb, white, this.synth, this.ledger, this.rng);
+    this.sfx = new SfxPlayer({ synth: this.synth, toWorld: (p) => this.toWorld(p) });
+    this.weather = new Weather(ctx, amb, white, own, this.synth);
+    this.sequencer = new Sequencer(ctx, this.buses.inputs.music, own, free, white);
+    this.sequencer.start();
   }
 
-  /** Un frame: oyente, mar, viento y crujidos. Antes del primer gesto no hace nada. */
+  /** Pasa un punto del barco (local) a mundo con la última pose conocida. */
+  private toWorld(local: Pos): Pos {
+    if (!this.ship) return local;
+    const r = rotateByQuat(local, this.ship.quat);
+    return { x: r.x + this.ship.pos.x, y: r.y + this.ship.pos.y, z: r.z + this.ship.pos.z };
+  }
+
+  /** Eventos de la sim de este frame (los que la cola ya drenó): efectos. Antes del primer gesto no suena nada. */
+  handleEvents(events: readonly SimEvent[]): void {
+    if (!this.sfx) return;
+    for (const e of events) this.sfx.handle(e);
+  }
+
+  /** Un frame: oyente, mar, viento, crujidos, lluvia, truenos, chorros de agujero y música. */
   update(f: AudioFrame): void {
     const ctx = this.ctx;
-    if (!ctx || !this.ocean || !this.wind || !this.creaks) return;
+    if (!ctx || !this.ocean || !this.wind || !this.creaks || !this.sfx || !this.weather || !this.sequencer) return;
     this.setListener(ctx, f.listener);
+    this.ship = { pos: f.shipPos, quat: f.shipQuat };
     this.lastFrame = { stormOn: f.stormOn, krakenOn: f.krakenOn };
     this.ocean.update({ stormOn: f.stormOn, shoreDistM: f.shoreDistM, nearIsland: f.nearIsland });
     this.wind.update(f.apparentWindSpeedMs);
+    this.weather.update(f.storm, f.simTimeS);
+    this.sfx.reconcileHoles(f.holes);
+    this.sequencer.setIntensity(intensityOf(f));
     // Escora y aceleración: diferencias entre frames (solo si el tiempo avanza; en pausa no cambian).
     if (f.dtS > 0) {
       if (this.prevRoll !== null) this.heelRateRadS = (f.rollRad - this.prevRoll) / f.dtS;
@@ -124,7 +187,7 @@ export class AudioEngine {
     if (this.ctx && this.buses) setBusVolume(this.buses, name, volume, this.ctx);
   }
 
-  /** Medidas para pruebas y para el hook `__game.audio()`: estado, nodos vivos, voces, picos y RMS por bus. */
+  /** Medidas para pruebas y para el hook `__game.audio()`: estado, nodos vivos, voces, música, picos y RMS por bus. */
   stats(): AudioStats | null {
     const ctx = this.ctx;
     if (!ctx || !this.buses) return null;
@@ -144,12 +207,22 @@ export class AudioEngine {
       peak[name] = p;
       rms[name] = Math.sqrt(sum / buf.length);
     }
-    return { state: ctx.state, liveNodes: this.ledger.count(), voices: this.pool.count(), stormOn: this.lastFrame.stormOn, krakenOn: this.lastFrame.krakenOn, peak, rms };
+    return {
+      state: ctx.state,
+      liveNodes: this.ledger.count(),
+      voices: this.synth?.pool.count() ?? 0,
+      holeLoops: this.sfx?.holeLoops() ?? 0,
+      music: this.sequencer?.state() ?? null,
+      stormOn: this.lastFrame.stormOn,
+      krakenOn: this.lastFrame.krakenOn,
+      peak,
+      rms,
+    };
   }
 
   /**
    * Graba `seconds` segundos del máster (salida del limitador) con MediaRecorder. Devuelve el WebM en base64. Lo usa
-   * la captura de M12 para dejar un archivo que escucha una persona.
+   * la captura de M12 para dejar archivos que escucha una persona.
    */
   async record(seconds: number): Promise<string> {
     const ctx = this.ctx;
@@ -180,6 +253,8 @@ export class AudioEngine {
   dispose(): void {
     this.ocean?.stop();
     this.wind?.stop();
+    this.sequencer?.stop();
+    this.sfx?.stopAll();
     this.ledger.clear();
     if (this.ctx) void this.ctx.close();
     this.ctx = null;
@@ -187,5 +262,18 @@ export class AudioEngine {
     this.ocean = null;
     this.wind = null;
     this.creaks = null;
+    this.synth = null;
+    this.sfx = null;
+    this.weather = null;
+    this.sequencer = null;
+    this.ship = null;
   }
+}
+
+/** Intensidad de la música (PLAN.md M12.4): 3 kraken (o su aviso), 2 tormenta, 1 cerca de una isla, 0 calma. */
+export function intensityOf(f: Pick<AudioFrame, 'krakenOn' | 'krakenWarn' | 'stormOn' | 'shoreDistM' | 'nearIsland'>): Intensity {
+  if (f.krakenOn || f.krakenWarn) return 3;
+  if (f.stormOn) return 2;
+  if (f.nearIsland && f.shoreDistM !== null && f.shoreDistM < ISLAND_MUSIC_M) return 1;
+  return 0;
 }

@@ -775,26 +775,46 @@ async function captureLanternAndSpyglass(browser: Browser, baseUrl: string, outD
   await probe.close();
 }
 
+/** Escenas de audio grabadas en captures/M12 (30 s cada una). */
+const AUDIO_RECORDINGS: ReadonlyArray<{ name: string; seed: number; holes: boolean; setTimeS: number }> = [
+  // Tormenta y kraken con 12 agujeros (misma escena que la medida de -1 dBFS).
+  { name: 'ambiente.webm', seed: 2, holes: false, setTimeS: 800 },
+  { name: 'sfx.webm', seed: 2, holes: true, setTimeS: 800 },
+  // Calma: sin tormenta ni kraken (semilla 1, antes de la tormenta).
+  { name: 'musica-calma.webm', seed: 1, holes: false, setTimeS: 100 },
+  // Capa 3: kraken presente, sin tormenta (semilla 1).
+  { name: 'musica-kraken.webm', seed: 1, holes: false, setTimeS: 745 },
+];
+
 /**
- * Grabación de 30 s del máster con tormenta y kraken (semilla 2), para escucha humana: captures/M12/ambiente.webm.
+ * Grabaciones de 30 s del máster para escucha humana en captures/M12.
  * Pendiente de escucha humana: esto no dice que suene bien. Se guardan también las medidas del audio.
  */
-async function captureAudioRecording(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
-  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
-  watchPage(page, failures);
-  await page.goto(`${baseUrl}?seed=2`);
-  await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
-  await page.locator('#game').click();
-  await page.waitForFunction(() => window.__game?.audio()?.state === 'running', undefined, { timeout: 10_000, polling: 100 });
-  await page.evaluate(() => window.__game!.setTime(800));
-  await page.waitForTimeout(1000);
-  const b64 = await page.evaluate(() => window.__game!.audioRecord(30));
-  const file = resolve(outDir, 'ambiente.webm');
-  writeFileSync(file, Buffer.from(b64, 'base64'));
-  const stats = await page.evaluate(() => window.__game!.audio());
-  console.log(`audio: ${file} (30 s, master ${JSON.stringify(stats?.peak.master)} pico lineal, nodos ${stats?.liveNodes}, voces ${stats?.voices})`);
-  console.log('audio: PENDIENTE DE ESCUCHA HUMANA. No se ha evaluado si suena bien.');
-  await page.close();
+async function captureAudioRecordings(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const holes = Array.from({ length: 12 }, (_, i) => ({ slotId: i, size: (['small', 'medium', 'large'] as const)[i % 3]! }));
+  for (const rec of AUDIO_RECORDINGS) {
+    const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+    watchPage(page, failures);
+    await page.goto(`${baseUrl}?seed=${rec.seed}`);
+    await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+    await page.locator('#game').click();
+    await page.waitForFunction(() => window.__game?.audio()?.state === 'running', undefined, { timeout: 10_000, polling: 100 });
+    await page.evaluate(
+      ({ holes, withHoles, t }) => {
+        if (withHoles) window.__game!.openHoles(holes);
+        window.__game!.setTime(t);
+      },
+      { holes, withHoles: rec.holes, t: rec.setTimeS },
+    );
+    await page.waitForTimeout(1000);
+    const b64 = await page.evaluate(() => window.__game!.audioRecord(30));
+    const file = resolve(outDir, rec.name);
+    writeFileSync(file, Buffer.from(b64, 'base64'));
+    const stats = await page.evaluate(() => window.__game!.audio());
+    console.log(`audio: ${file} (30 s, master ${JSON.stringify(stats?.peak.master)} pico lineal, nodos ${stats?.liveNodes}, voces ${stats?.voices})`);
+    await page.close();
+  }
+  console.log('audio: PENDIENTE DE ESCUCHA HUMANA. No se ha evaluado si suenan bien.');
 }
 
 async function main(): Promise<void> {
@@ -846,7 +866,7 @@ async function main(): Promise<void> {
       await captureMirrorScenes(browser, baseUrl, outDir, failures);
       await captureLanternAndSpyglass(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M12') {
-      await captureAudioRecording(browser, baseUrl, outDir, failures);
+      await captureAudioRecordings(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }

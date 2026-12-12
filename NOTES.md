@@ -1093,3 +1093,50 @@ No hecho (límites):
   (2) pool sin tope en `mix.ts`: el unitario falla tras reforzar la prueba del tope (antes pasaba: no probaba la
   voz 33).
 - Gates: tsc OK; purity OK (61 archivos); vitest 63 archivos / 540 tests OK; build OK; scene-audit 0; playwright 26/26.
+
+## M12.3–M12.4 · SFX, lluvia, truenos, música e instrumentos (cliente)
+
+- SFX (`src/client/audio/sfx.ts`): un generador por evento de `events.ts` más `AnchorDropped` y `ShipJolt` (`SFX_HANDLERS`,
+  25 tipos). Variación de tono ±8 % con bolsa barajada (`ShuffleBag`, 9 pasos, determinista). Sonidos situados en
+  `PannerNode` (HRTF): disparos, torretas, tentáculos, ancla. Agujeros: un bucle de chorro por agujero abierto, tamaño
+  pequeño/mediano/grande = ganancia 0,08/0,16/0,25, se detiene al quedar parcheado (`reconcileHoles`).
+- Sin evento en `events.ts`: cubo (campana) y cofre. No se implementan; no hay evento que los dispare.
+- Síntesis común (`synth.ts`): `playShot` pasa por el `VoicePool` (tope 32), envolventes de ataque ≥ 5 ms
+  (`MIN_ENVELOPE_S`). Los crujidos usan el mismo pool (`creaks.ts`).
+- Instrumentos (`instruments.ts`): gaita (dron + melodía), tambor (seno con barrido + ruido), acordeón (3 sierras),
+  trompeta (cuadrada), guitarra (Karplus-Strong con `DelayNode`). Se disparan desde `NoiseEmitted`. Envolventes:
+  gaita 30/120 ms, tambor 5/200, acordeón 20/150, trompeta 30/100, guitarra 5/300.
+- Lluvia (`weather.ts`): ruido en paso banda 3500 Hz, Q 0,4, ganancia 0,22 con tormenta (rampa τ = 1 s).
+- Truenos: flashes de `render/fx/lightning.ts`; distancia = 400 + 2600·hash01(k+31) m; retardo = distancia/343 s;
+  ganancia = 0,3 + 0,7·(1 − (d − 400)/2600); ruido paso bajo 120 Hz, 3,5 s. Máximo 3 por frame.
+- Música (`music.ts`): secuenciador por compases, 96 bpm, Re dórico, acordes Dm–Dm–C–Am; lookahead 100 ms sobre
+  `currentTime`, timer de 25 ms. Capas bajo/acordeón/percusión/kraken según `intensityOf`: 0 calma, 1 isla con
+  enemigos (aproximado: `nearIsland` y orilla < 80 m), 2 tormenta, 3 kraken. El cambio se aplica en el downbeat del
+  compás siguiente (`appliedAtS`). El aviso del kraken pasa la música a la capa 3 en un compás (e2e).
+- Medidas (e2e `tests/e2e/sfx.spec.ts`):
+  - Ceiling: semilla 2, t = 800 s, 12 agujeros, tormenta + kraken. Máster pico −5,98 dBFS (< −1).
+  - Nodos (10 min de sim, 3 ventanas de 200 s, semilla 2, 12 agujeros): el residuo = nodos vivos − 4 × bucles de
+    agujero se mide en REPOSO (sim pausada 13 s, para que acaben notas, truenos (hasta ~12 s) y crujidos).
+    Base en reposo 34-36; ventanas 36, 44, 36; final = base ± 2. Pico transitorio en vuelo: 164 nodos. Voces ≤ 32.
+  - Diagnóstico del +18 de la versión anterior: era transitorio, no fuga. Tras los 60 lotes y en reposo el residuo
+    bajó 52 → 36 = base en ~4 s. El +8 de la ventana 2 cae en tormenta (intensidad de música 2, capa de tormenta con
+    nodos fijos) y vuelve a la base al acabar la tormenta; no crece entre ventanas.
+  - Criterios del e2e: residuo en reposo final − base con |Δ| ≤ 4; las tres ventanas de reposo no son
+    monótonamente crecientes; pico transitorio − base ≤ 32·8; voces ≤ 32.
+- Unitarios: `tests/unit/sfxCoverage.test.ts` (12): cada `readonly type` de `events.ts` y `anchor.ts` tiene handler;
+  las claves coinciden con `SFX_EVENT_TYPES`; envolventes ≥ 5 ms; BPM, compases, capas, mapeo de intensidad,
+  distancia/retardo/ganancia del trueno, rotación por cuaternión.
+- Grabaciones en `captures/M12/` (30 s cada una, WebM opus, la cabecera no lleva duración): `sfx.webm`
+  (semilla 2, t = 800 s, 12 agujeros; pico −2,4 dBFS según ffmpeg), `musica-calma.webm` (semilla 1, t = 100 s;
+  −12,9 dBFS), `musica-kraken.webm` (semilla 1, t = 745 s; −8,1 dBFS). `ambiente.webm` se regrabó con el mismo
+  script. PENDIENTE DE ESCUCHA HUMANA: no se ha evaluado si suenan bien.
+- Defectos plantados y revertidos (tests comprobados en rojo):
+  (1) sin handler: se renombra `ShipJolt` en `SFX_HANDLERS` → 3 tests fallan (cobertura, claves, envolventes no).
+  (2) envolvente 0: `INSTRUMENT_ENV.bagpipe.attackS = 0` → falla el test de envolventes (`expected 0 ≥ 0,005`).
+  (3) ganancia masiva: máster `0,7 → 20` → e2e de −1 dBFS falla (pico +4,42 dBFS).
+  (4) fuga: `synth.ts` no libera los nodos de `playShot` (truenos, notas de sfx) → e2e de nodos falla
+  (residuo en reposo 638 frente a ≤ 4).
+- Gates: tsc OK; purity OK; vitest 64 archivos / 552 tests OK; build OK; scene-audit 0; playwright 29/29.
+- NO hecho: cubo y cofre sin evento; colisión (`ShipCollided`) no se dispara en la escena ruidosa (los hooks solo
+  escriben estado); parche → parada del bucle del agujero no tiene e2e; "isla con enemigos" aproximada por distancia;
+  la variación ±8 % solo se prueba en unitario; sin escucha humana de las grabaciones.

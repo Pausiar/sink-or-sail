@@ -114,3 +114,33 @@ export class VoicePool {
     this.levels.delete(id);
   }
 }
+
+/**
+ * Bolsa barajada (PLAN.md M12.3): valores de `items` en orden aleatorio, sin repetir hasta agotarla. Con un generador
+ * con semilla es determinista. Sirve para la variación de tono ±8 %.
+ */
+export class ShuffleBag<T> {
+  private bag: T[] = [];
+
+  constructor(
+    private readonly items: readonly T[],
+    private readonly rng: () => number,
+  ) {}
+
+  next(): T {
+    if (this.bag.length === 0) {
+      this.bag = [...this.items];
+      for (let i = this.bag.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [this.bag[i], this.bag[j]] = [this.bag[j]!, this.bag[i]!];
+      }
+    }
+    return this.bag.pop()!;
+  }
+}
+
+/** Variación de tono: factor de 0,92 a 1,08 (±8 %), con bolsa barajada de 9 valores. */
+export const PITCH_JITTER_STEPS = [-0.08, -0.06, -0.04, -0.02, 0, 0.02, 0.04, 0.06, 0.08] as const;
+
+/** Envolvente mínima (s) para evitar clics: ningún ataque ni release más corto. */
+export const MIN_ENVELOPE_S = 0.005;

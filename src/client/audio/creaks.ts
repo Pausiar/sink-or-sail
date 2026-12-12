@@ -1,20 +1,18 @@
 // Crujidos de madera (PLAN.md M12.2): osciladores con FM breve más un golpe de ruido filtrado. Disparados por escora y
-// aceleración (creakIntensity). Cada crujido toma una voz del pool y libera sus nodos al terminar.
-import { creakRatePerS, VoicePool } from './mix';
+// aceleración (creakIntensity). Cada crujido toma una voz del pool compartido con los efectos y libera sus nodos al
+// terminar.
+import { creakRatePerS } from './mix';
 import type { NodeLedger } from './ledger';
-
-interface Handle {
-  stop(): void;
-}
+import type { Synth } from './synth';
 
 export class Creaks {
-  private readonly handles = new Map<number, Handle>();
+  private readonly active = new Set<number>();
 
   constructor(
     private readonly ctx: AudioContext,
     private readonly out: AudioNode,
     private readonly white: AudioBuffer,
-    private readonly pool: VoicePool,
+    private readonly synth: Synth,
     private readonly ledger: NodeLedger,
     private readonly rng: () => number,
   ) {}
@@ -25,16 +23,16 @@ export class Creaks {
     if (this.rng() < p) this.trigger(0.2 + 0.3 * this.rng());
   }
 
-  /** Voces de crujido vivas (para el hook de pruebas). */
+  /** Crujidos vivos (para pruebas). */
   count(): number {
-    return this.handles.size;
+    return this.active.size;
   }
 
   /** Dispara un crujido de nivel `level` (0..1). Si el pool está lleno y no es de los más fuertes, no suena. */
   trigger(level: number): void {
-    const got = this.pool.acquire(level);
+    const got = this.synth.pool.acquire(level);
     if (!got) return;
-    if (got.stolen !== null) this.handles.get(got.stolen)?.stop();
+    if (got.stolen !== null) this.synth.stealVoice(got.stolen);
     const id = got.id;
     const own = this.ledger.own;
     const t = this.ctx.currentTime;
@@ -71,8 +69,8 @@ export class Creaks {
 
     const all = [carrier, mod, modGain, noise, bp, noiseGain, env];
     carrier.onended = () => {
-      this.handles.delete(id);
-      this.pool.release(id);
+      this.active.delete(id);
+      this.synth.releaseVoice(id);
       for (const n of all) this.ledger.free(n);
     };
     carrier.start(t);
@@ -81,16 +79,15 @@ export class Creaks {
     mod.stop(t + dur);
     noise.start(t, this.rng() * 0.5);
     noise.stop(t + dur);
-    this.handles.set(id, {
-      stop: () => {
-        try {
-          carrier.stop(this.ctx.currentTime);
-          mod.stop(this.ctx.currentTime);
-          noise.stop(this.ctx.currentTime);
-        } catch {
-          // Ya parado.
-        }
-      },
+    this.active.add(id);
+    this.synth.registerVoice(id, () => {
+      try {
+        carrier.stop();
+        mod.stop();
+        noise.stop();
+      } catch {
+        // Ya parado.
+      }
     });
   }
 }

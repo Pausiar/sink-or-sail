@@ -928,3 +928,51 @@ No hecho / no resuelto:
 - El cruce de cubierta para llegar al tentáculo de otro costado no está resuelto.
 - Las derrotas por mar (agua en la bodega) son la causa principal y quedan fuera de §2.6 y del director.
 - Sin commit ni push. Gates: tsc OK; purity OK; vitest 57/486 OK; build OK; scene-audit exit 0. Cliente no tocado: sin e2e.
+
+## M11.1 · Instrumentos (sim)
+
+Hecho: `src/sim/items/instruments.ts`, `tests/unit/instruments.test.ts` (7 pruebas).
+- `NoiseEmitted {playerId, instrument, x, z, radiusM, sustained}`: se emite al empezar la nota y cada segundo tocando (clic izq.). Radio = `noiseRadiusM` de la definición; nota sostenida (3 s, `SUSTAIN_S`) ×1,5 (`SUSTAIN_RADIUS_FACTOR`).
+- Suscriptores (§2.8): gaita → todos los enemigos del radio a aggro y tiburones con ataque inmediato (`startAttack`); tambor → esqueletos bailan 3 s aturdidos con 50 % (`DRUM_DANCE_CHANCE`), si no aggro; acordeón → serpientes duermen 5 s con 40 %, si no aggro; trompeta → tiburones huyen 30 s y despierta a los enemigos del radio; guitarra → aggro; ukelele → nada.
+- Oyentes jugadores: `listenPlayers` no-op; `noiseStats.annoyedTeammates` siempre 0.
+- Stream de azar propio: `noise` (`RngStreams`).
+Aceptación (medida): gaita a 50 m de esqueleto dormido → aggro; tambor 1000 pruebas dentro de 50 % ± 5 %; trompeta 30 s de huida.
+
+Desviaciones v1 (honestas):
+- Gaita "aggro hacia la fuente": es aggro (fase), no movimiento hacia la fuente; el enemigo persigue según su IA normal.
+- Tambor: tras el baile no se fuerza aggro; vuelve a la IA normal.
+- Acordeón "dormir": se implementa como `stunned` con `stunLeftS` = 5 s.
+- Trompeta "despierta todo en la isla": despierta los enemigos dentro del radio de 70 m, no toda la isla.
+- Instrumentos en las tablas de cofre y sueltas: ya estaban en `lootTables.ts` (M7.1); no se han retocado los pesos.
+
+Defecto plantado (revertido): `SUSTAIN_RADIUS_FACTOR = 1` → falla "nota sostenida: 3 s seguidos dan +50 % de radio".
+
+## M11.2 · Mejoras (sim)
+
+Hecho: `src/sim/items/upgrades.ts`, `tests/unit/upgrades.test.ts` (12 pruebas). Base en `TUNING.upgradeBase` (solo lectura).
+- `shipStatsFor(installed)`: `base ⊕ upgrades[]`. `*Factor` multiplica, `thresholdAddMs` suma, el resto reemplaza. Pura; nunca muta TUNING (prueba con instantánea al cargar el módulo).
+- Instalación: `stepInstall`, `UpgradeInstalled`, `INSTALL_S` = 2 s de E sostenido sobre el punto de montaje (`DECK_INTERACTABLES` `upgradeMount`, en (-1,2; -5,0) m, radio del cabrestante). La mejora se saca de la mano (`takeHand`); no se repiten (`canInstall`). La mejora de un cofre grande (`rollUpgrade`) se puede instalar y cambia las estadísticas (prueba en 20 tiradas).
+- `Simulation.shipStats()`: acceso a las estadísticas.
+- Números por mejora (prueba cada una): vela XL ×1,15 área; casco ×0,75 daño y +0,8 ms umbral; timón ×1,3 giro y ×0,8 radio; cabrestante 2 s; bomba 12 L/s; catalejo 1200 m; farol 40 m y tiburones ×0,7; caja 90 s y máx. 6.
+
+Límite importante: las estadísticas NO están conectadas a la física ni a los sistemas (vela, timón, bomba, marca, farol, caja). Solo existe la capa y su prueba. El criterio "vela XL +10–17 % velocidad en través" necesita el cableado y no se ha medido.
+
+Defecto plantado (revertido): `shipStatsFor` escribe en `TUNING.upgradeBase.bailLps` → fallan "nunca muta TUNING" y "mejoras de cofre grande".
+
+## M11.4 · Auditoría co-op (sim)
+
+Hecho: `tests/unit/multiplayerReady.test.ts` (4 pruebas, incluida la de replay de 5 min).
+- Dos jugadores con `ScriptedInput`: jugador 0 toma el timón (`station.type === 'helm'`), jugador 1 se mueve; ambos en `players` y el mismo estado.
+- Eventos: `NoiseEmitted` de jugador 1 con `playerId`; cada evento < 1 KB en JSON. Comprobado: los tipos de jugador (`PlayerHit`, `PlayerKo`, `HolePatched`, `NoiseEmitted`, `UpgradeInstalled`) llevan `playerId`.
+- Grep: ningún `players[0]` en `src/sim` fuera de `bots/`.
+- Replay: 5 min con `SailorBot` (18000 ticks), mismas entradas y semilla → mismo hash cada 600 ticks. Estado JSON < 200 KB y round-trip sin pérdida.
+
+Límites:
+- Eventos: no todos llevan `playerId` (p. ej. `EnemyHit`, `KrakenWarning`, `TentacleStrike`, `SharkRam`): la prueba solo exige `playerId` en los tipos de jugador. Retrofit completo no hecho.
+- "Uno achicando": el jugador 1 no achica (toca un instrumento); el criterio de achique no está ejercido.
+
+Defecto plantado (revertido): `players[0]` en `src/sim/items/instruments.ts` → falla la auditoría del grep.
+
+Gates: tsc OK; purity OK (60 archivos); vitest 60 archivos OK (509 pruebas en la corrida completa); build OK; scene-audit exit 0. Cliente no tocado: sin e2e. `git checkout captures/M2 captures/M6` no aplicable (sin e2e).
+
+No hecho: M11.3 (cosméticos, cliente). Cableado de mejoras a la física. `playerId` en todos los eventos. Achique en la prueba co-op.

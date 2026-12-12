@@ -544,6 +544,21 @@ export const TUNING = {
    * Bot de navegación headless (PLAN.md M6.8). Lo usa src/sim/bots/sailorBot.ts. Ángulos en grados, distancias en m,
    * tiempos en s, litros en L. Los ganancias de control son del bot, no de la física.
    */
+  /** Mejoras (M11.2): valores base del barco sobre los que se apilan los modificadores. Solo lectura en la sim. */
+  upgradeBase: {
+    /** Bomba de achique sin mejora (L/s). */
+    bailLps: 6,
+    /** Subida del ancla sin mejora (s). */
+    raiseAnchorS: 4,
+    /** Distancia de marca de islas en la brújula sin catalejo (m). */
+    markRangeM: 400,
+    /** Luz de proa sin farol (m). */
+    lightRangeM: 0,
+    /** Tablas de la caja: sin caja mágica no hay reposición (null). Con caja: s por tabla. */
+    plankEveryS: null as number | null,
+    /** Máximo de tablas en la caja sin caja mágica. */
+    maxInBox: 0,
+  },
   sailorBot: {
     /** Kraken (M10.5): distancia del pie del bot a la borda, en el lado del tentáculo (m). */
     tentacleStandInM: 0.2,

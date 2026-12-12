@@ -40,7 +40,7 @@ export interface InventoryState {
  */
 export interface WorkState {
   /** 'chest' abre un cofre con E; 'kit' usa el kit de carpintero en el banco con clic derecho (M7.3). */
-  readonly kind: 'patch' | 'fill' | 'empty' | 'chest' | 'kit';
+  readonly kind: 'patch' | 'fill' | 'empty' | 'chest' | 'kit' | 'install';
   readonly slotId: number;
   readonly method: 'planks' | 'tar' | 'none';
   /** Ticks seguidos con E y ticks necesarios para terminar. */
@@ -140,6 +140,8 @@ export interface PlayerState {
   consumeHeld: boolean;
   /** Segundos que faltan del efecto del ron (cámara borracha, M7.3). 0 = sin efecto. */
   drunkS: number;
+  /** Segundos seguidos tocando un instrumento (M11.1): 3 s = nota sostenida (+50 % de radio). */
+  noteS: number;
   /** Trabajo de abrir un cofre o usar el kit con el clic derecho, aparte de `work` (M7.3), o null. */
   useWork: WorkState | null;
 }
@@ -215,6 +217,8 @@ export interface GameState {
   worldObjects: WorldObjectState[];
   /** Cofres de las islas (M7.2). */
   chests: ChestState[];
+  /** Mejoras instaladas en el barco (M11.2), en orden de instalación; sin repetidas. */
+  installedUpgrades: ItemDefId[];
   /** Saco de práctica en la cubierta (M8.3), o null si no hay. */
   dummy: DummyState | null;
   /** Enemigos de isla de todas las islas (M9): vivos, dormidos o muertos (ver spawner.ts). */
@@ -266,6 +270,7 @@ export function createInitialState(seed: number): GameState {
     items: [],
     worldObjects: [],
     chests: [],
+    installedUpgrades: [],
     dummy: null,
     enemies: [],
     sharks: [],

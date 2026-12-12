@@ -1,3 +1,4 @@
+import type { ItemDefId } from '../items/itemDefs';
 import type { EventBase, PlayerId } from '../../shared/types';
 
 /** Tipo de objeto fijo del mundo con el que choca el barco (PLAN.md M5.3). */
@@ -224,6 +225,8 @@ export interface SharkFleeEvent extends EventBase {
 /** Eventos de combate (PLAN.md M8.2, M9, M10). */
 export type CombatEvent =
   | MeleeHitEvent
+  | NoiseEmittedEvent
+  | UpgradeInstalledEvent
   | EnemyHitEvent
   | EnemyKilledEvent
   | PlayerHitEvent
@@ -236,3 +239,21 @@ export type CombatEvent =
   | SharkRamEvent
   | SharkFleeEvent;
 
+
+/** Ruido de un instrumento (M11.1). Pequeño y serializable: radio ya incluye la nota sostenida (+50 %). */
+export interface NoiseEmittedEvent extends EventBase {
+  readonly type: 'NoiseEmitted';
+  readonly playerId: PlayerId;
+  readonly instrument: ItemDefId;
+  readonly x: number;
+  readonly z: number;
+  readonly radiusM: number;
+  readonly sustained: boolean;
+}
+
+/** Mejora instalada en el barco por un jugador (M11.2). */
+export interface UpgradeInstalledEvent extends EventBase {
+  readonly type: 'UpgradeInstalled';
+  readonly playerId: PlayerId;
+  readonly upgrade: ItemDefId;
+}

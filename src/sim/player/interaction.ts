@@ -19,7 +19,7 @@ const HALF_LEN = SHIP_SHAPE.lengthM / 2;
 const SAIL_KEY_THRESHOLD = 0.5;
 
 /** Tipo de interactuable: un puesto, la escala o escotilla, o la caja de tablas de la bodega (M6.3). */
-export type InteractableType = StationType | 'plankChest';
+export type InteractableType = StationType | 'plankChest' | 'upgradeMount';
 
 /** Interactuable del barco. Posición en planta (m, coordenadas locales del barco). */
 export interface Interactable {
@@ -63,6 +63,13 @@ export const DECK_INTERACTABLES: readonly Interactable[] = [
     pos: { x: HELM.x, z: HELM.z },
     radiusM: I.helmRadiusM,
     stand: { x: HELM.x, z: HELM.z + I.standOffsetM },
+  },
+  {
+    // Punto de montaje de mejoras (M11.2): E con la mejora en la mano, unos 2 s.
+    id: 'upgradeMount',
+    type: 'upgradeMount',
+    pos: { x: -1.2, z: -5.0 },
+    radiusM: I.capstanRadiusM,
   },
   {
     id: 'capstan',

@@ -125,6 +125,7 @@ export class PlayerSystem {
       consumeHeld: false,
       drunkS: 0,
       useWork: null,
+      noteS: 0,
     };
   }
 

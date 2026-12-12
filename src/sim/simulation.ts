@@ -21,7 +21,9 @@ import type { PlayerSlot } from './players/playerSlot';
 import type { AnchorEvent } from './ship/anchor';
 import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
-import { stepStations } from './player/interaction';
+import { DECK_INTERACTABLES, stepStations } from './player/interaction';
+import { stepInstrument, applyNoise, listenPlayers } from './items/instruments';
+import { shipStatsFor, stepInstall } from './items/upgrades';
 import {
   createIslandLoot,
   restingWorldItem,
@@ -120,6 +122,8 @@ export class Simulation {
   /** Relieve de cada isla (M7.2) y stream 'loot' de la semilla (M7.2 y M7.3: tiradas de botín y de cofres). */
   private readonly islandFields: IslandField[];
   private readonly lootRng: Rng;
+  /** Stream del ruido de instrumentos (M11.1): decisiones de baile y sueño. */
+  private readonly noiseRng: Rng;
   /** Golpes cuerpo a cuerpo (M8.1), su stream 'combat' (M8.2: aturdir) y el bus de sus eventos (MeleeHit). */
   private readonly melee = new MeleeSystem();
   private readonly combatRng: Rng;
@@ -161,6 +165,7 @@ export class Simulation {
     // Botín de isla (M7.2): objetos y cofres al empezar, con el stream 'loot' y el relieve exacto de cada isla.
     this.islandFields = worldSpec.islands.map((isl) => buildIslandField(isl));
     this.lootRng = new RngStreams(seed).stream('loot');
+    this.noiseRng = new RngStreams(seed).stream('noise');
     const loot = createIslandLoot(worldSpec, this.islandFields, this.lootRng, () => this.entityIds.create());
     this.state.worldObjects.push(...loot.objects);
     this.state.chests.push(...loot.chests);
@@ -330,6 +335,18 @@ export class Simulation {
       const opened = stepChestOpening(p, f, this.state.chests);
       if (opened) this.state.worldObjects.push(...popChestContents(opened, this.lootRng, () => this.entityIds.create()));
       stepConsumables(p, f, hull);
+      // Instrumentos (M11.1): tocar emite NoiseEmitted y los suscriptores actúan en el mismo paso.
+      const note = stepInstrument(p, f, DT);
+      if (note) {
+        this.combatBus.emit(note);
+        applyNoise(note.instrument, { x: note.x, z: note.z, radiusM: note.radiusM }, { enemies: this.state.enemies, sharks: this.state.sharks }, this.noiseRng);
+        listenPlayers({ ...note, seq: 0 }, this.state.players.map((q) => q.id));
+      }
+      // Mejoras (M11.2): E sostenido sobre el punto de montaje instala la mejora de la mano.
+      const mount = DECK_INTERACTABLES.find((it) => it.id === 'upgradeMount');
+      const atMount = mount !== undefined && p.frame === 'deck' && Math.hypot(p.localPos.x - mount.pos.x, p.localPos.z - mount.pos.z) <= mount.radiusM;
+      const installedId = stepInstall(p, f, this.state.installedUpgrades, atMount);
+      if (installedId) this.combatBus.emit({ type: 'UpgradeInstalled', playerId: p.id, upgrade: installedId });
     }
     const windX = Math.cos(this.state.windDir) * TUNING.loot.driftMs;
     const windZ = Math.sin(this.state.windDir) * TUNING.loot.driftMs;
@@ -645,6 +662,11 @@ export class Simulation {
   }
 
   /** Tormenta activa en timeS según el calendario (M10.1), o null. Solo lectura: el cliente la usa para lluvia y rayos. */
+  /** Estadísticas del barco con las mejoras instaladas (M11.2): base ⊕ upgrades, sin tocar TUNING. */
+  shipStats() {
+    return shipStatsFor(this.state.installedUpgrades);
+  }
+
   stormAt(timeS: number): { startS: number; durationS: number; windSpeed: number; waveScale: number } | null {
     this.assertAlive('stormAt');
     return this.stormCalendar.stormAt(timeS);

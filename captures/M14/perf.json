@@ -1,0 +1,1177 @@
+{
+  "milestone": "M14.1",
+  "startedAt": "2026-12-12T06:45:57.730Z",
+  "short": false,
+  "seed": 1,
+  "route": [
+    {
+      "name": "navegando",
+      "fromS": 0,
+      "toS": 60
+    },
+    {
+      "name": "isla-6-enemigos",
+      "fromS": 60,
+      "toS": 90
+    },
+    {
+      "name": "kraken",
+      "fromS": 90,
+      "toS": 120
+    },
+    {
+      "name": "navegacion-larga",
+      "fromS": 120,
+      "toS": 600
+    }
+  ],
+  "island": {
+    "x": 119.66129116049466,
+    "z": -369.7519506089024,
+    "r": 162.99929096596316
+  },
+  "krakenObservedSamples": {
+    "eyeFrames": 39,
+    "tentacleFrames": 17,
+    "samples": 39,
+    "simTimeAfterAdvanceS": 746.1
+  },
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpuCount": 4,
+    "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "webglVendor": "Google Inc. (Google)",
+    "chromium": "158.0.8127.88",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "headless": true,
+    "swiftshaderNote": "Render por software (SwiftShader): los tiempos de render son CPU, no GPU."
+  },
+  "budgets": [
+    {
+      "name": "sim p95 ms/tick",
+      "value": 0.9,
+      "limit": "< 3",
+      "pass": true
+    },
+    {
+      "name": "sim p99 ms/tick",
+      "value": 1.2,
+      "limit": "< 5",
+      "pass": true
+    },
+    {
+      "name": "render CPU p95 ms/frame",
+      "value": 2.4,
+      "limit": "< 6",
+      "pass": true
+    },
+    {
+      "name": "draw calls p95",
+      "value": 150,
+      "limit": "< 250",
+      "pass": true
+    },
+    {
+      "name": "triangulos max",
+      "value": 111552,
+      "limit": "< 800000",
+      "pass": true
+    },
+    {
+      "name": "kraken visible (muestras con tentaculos dibujados)",
+      "value": 17,
+      "limit": "> 0",
+      "pass": true
+    },
+    {
+      "name": "memoria JS deriva minuto 2 a 10 (%)",
+      "value": 1.77,
+      "limit": "|x| <= 10",
+      "pass": true
+    }
+  ],
+  "budgetsFailed": [],
+  "passed": true,
+  "measured": {
+    "simTickMs": {
+      "n": 8352,
+      "p50": 0.3,
+      "p95": 0.9,
+      "p99": 1.2,
+      "max": 17.5
+    },
+    "renderCallMs": {
+      "n": 1685,
+      "p50": 1.5,
+      "p95": 2.4,
+      "p99": 3.4,
+      "max": 308.3
+    },
+    "drawCalls": {
+      "n": 1685,
+      "p50": 81,
+      "p95": 150,
+      "p99": 150,
+      "max": 150
+    },
+    "triangles": {
+      "n": 1685,
+      "p50": 95404,
+      "p95": 111520,
+      "p99": 111552,
+      "max": 111552
+    },
+    "heapMb": {
+      "minute2": 26.61,
+      "minute10": 27.08,
+      "driftPct": 1.77
+    },
+    "renderMemoryLast": {
+      "geometries": 112,
+      "textures": 10
+    }
+  },
+  "perSegment": {
+    "navegando": {
+      "sim": {
+        "n": 1000,
+        "p50": 0.3,
+        "p95": 0.8,
+        "p99": 1.5,
+        "max": 17.5
+      },
+      "render": {
+        "n": 202,
+        "p50": 1.3,
+        "p95": 2.3,
+        "p99": 8.2,
+        "max": 308.3
+      },
+      "drawCalls": {
+        "n": 202,
+        "p50": 105,
+        "p95": 105,
+        "p99": 105,
+        "max": 105
+      },
+      "triangles": {
+        "n": 202,
+        "p50": 109576,
+        "p95": 109576,
+        "p99": 109576,
+        "max": 109576
+      }
+    },
+    "isla-6-enemigos": {
+      "sim": {
+        "n": 1137,
+        "p50": 0.3,
+        "p95": 0.8,
+        "p99": 1.4,
+        "max": 5.9
+      },
+      "render": {
+        "n": 228,
+        "p50": 1.3,
+        "p95": 2,
+        "p99": 2.9,
+        "max": 3.3
+      },
+      "drawCalls": {
+        "n": 228,
+        "p50": 81,
+        "p95": 85,
+        "p99": 87,
+        "max": 105
+      },
+      "triangles": {
+        "n": 228,
+        "p50": 93700,
+        "p95": 105132,
+        "p99": 105268,
+        "max": 109576
+      }
+    },
+    "kraken": {
+      "sim": {
+        "n": 465,
+        "p50": 0.3,
+        "p95": 0.6,
+        "p99": 0.9,
+        "max": 4.8
+      },
+      "render": {
+        "n": 105,
+        "p50": 1.6,
+        "p95": 2.5,
+        "p99": 4.4,
+        "max": 115.6
+      },
+      "drawCalls": {
+        "n": 105,
+        "p50": 101,
+        "p95": 105,
+        "p99": 105,
+        "max": 105
+      },
+      "triangles": {
+        "n": 105,
+        "p50": 105868,
+        "p95": 105948,
+        "p99": 105948,
+        "max": 105948
+      }
+    },
+    "navegacion-larga": {
+      "sim": {
+        "n": 5750,
+        "p50": 0.3,
+        "p95": 0.9,
+        "p99": 1.2,
+        "max": 3.8
+      },
+      "render": {
+        "n": 1150,
+        "p50": 1.6,
+        "p95": 2.5,
+        "p99": 3.3,
+        "max": 7.1
+      },
+      "drawCalls": {
+        "n": 1150,
+        "p50": 65,
+        "p95": 150,
+        "p99": 150,
+        "max": 150
+      },
+      "triangles": {
+        "n": 1150,
+        "p50": 95404,
+        "p95": 111520,
+        "p99": 111552,
+        "max": 111552
+      }
+    }
+  },
+  "enemyStatsIslandLast": {
+    "skeletons": 6,
+    "serpents": 6,
+    "debris": 0,
+    "awake": 12,
+    "skipped": 0,
+    "playerHits": 0
+  },
+  "heapSamples": [
+    {
+      "t": 0.3,
+      "segment": "navegando",
+      "heapMb": 23.88,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 5.5,
+      "segment": "navegando",
+      "heapMb": 24.16,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 10.8,
+      "segment": "navegando",
+      "heapMb": 24.22,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 15.9,
+      "segment": "navegando",
+      "heapMb": 24.33,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 21.2,
+      "segment": "navegando",
+      "heapMb": 24.36,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 26.2,
+      "segment": "navegando",
+      "heapMb": 24.52,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 31.5,
+      "segment": "navegando",
+      "heapMb": 24.68,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 36.7,
+      "segment": "navegando",
+      "heapMb": 24.69,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 41.8,
+      "segment": "navegando",
+      "heapMb": 24.79,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 47,
+      "segment": "navegando",
+      "heapMb": 24.81,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 52.1,
+      "segment": "navegando",
+      "heapMb": 24.85,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 57.2,
+      "segment": "navegando",
+      "heapMb": 24.86,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 60.3,
+      "segment": "navegando",
+      "heapMb": 24.86,
+      "geometries": 76,
+      "textures": 9
+    },
+    {
+      "t": 62.3,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.15,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 63.6,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.2,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 64.9,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.27,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 66.2,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.31,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 67.6,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.34,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 68.9,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.41,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 70.1,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.45,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 71.4,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.52,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 72.7,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.54,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 73.8,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.6,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 75.1,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.65,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 76.2,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.57,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 77.4,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.63,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 78.5,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.63,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 79.7,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.64,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 80.9,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.67,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 82.1,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.67,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 83.2,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.71,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 84.4,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.72,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 85.6,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.75,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 86.8,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.77,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 87.9,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.72,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 89.1,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.74,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 90.3,
+      "segment": "isla-6-enemigos",
+      "heapMb": 25.75,
+      "geometries": 88,
+      "textures": 9
+    },
+    {
+      "t": 125.8,
+      "segment": "navegacion-larga",
+      "heapMb": 27.53,
+      "geometries": 105,
+      "textures": 10
+    },
+    {
+      "t": 131.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.34,
+      "geometries": 106,
+      "textures": 10
+    },
+    {
+      "t": 136.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.32,
+      "geometries": 106,
+      "textures": 10
+    },
+    {
+      "t": 141.6,
+      "segment": "navegacion-larga",
+      "heapMb": 26.4,
+      "geometries": 109,
+      "textures": 10
+    },
+    {
+      "t": 146.8,
+      "segment": "navegacion-larga",
+      "heapMb": 26.44,
+      "geometries": 109,
+      "textures": 10
+    },
+    {
+      "t": 152.1,
+      "segment": "navegacion-larga",
+      "heapMb": 26.42,
+      "geometries": 109,
+      "textures": 10
+    },
+    {
+      "t": 157.7,
+      "segment": "navegacion-larga",
+      "heapMb": 26.44,
+      "geometries": 109,
+      "textures": 10
+    },
+    {
+      "t": 162.9,
+      "segment": "navegacion-larga",
+      "heapMb": 26.46,
+      "geometries": 109,
+      "textures": 10
+    },
+    {
+      "t": 168.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.52,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 173.5,
+      "segment": "navegacion-larga",
+      "heapMb": 26.57,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 179,
+      "segment": "navegacion-larga",
+      "heapMb": 26.67,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 184.3,
+      "segment": "navegacion-larga",
+      "heapMb": 26.66,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 189.6,
+      "segment": "navegacion-larga",
+      "heapMb": 26.73,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 194.8,
+      "segment": "navegacion-larga",
+      "heapMb": 26.65,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 199.9,
+      "segment": "navegacion-larga",
+      "heapMb": 26.63,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 205,
+      "segment": "navegacion-larga",
+      "heapMb": 26.65,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 210.1,
+      "segment": "navegacion-larga",
+      "heapMb": 26.62,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 215.4,
+      "segment": "navegacion-larga",
+      "heapMb": 26.64,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 220.5,
+      "segment": "navegacion-larga",
+      "heapMb": 26.64,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 225.9,
+      "segment": "navegacion-larga",
+      "heapMb": 26.64,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 230.9,
+      "segment": "navegacion-larga",
+      "heapMb": 26.65,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 236.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.65,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 241.4,
+      "segment": "navegacion-larga",
+      "heapMb": 26.68,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 246.5,
+      "segment": "navegacion-larga",
+      "heapMb": 26.78,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 251.8,
+      "segment": "navegacion-larga",
+      "heapMb": 26.84,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 257,
+      "segment": "navegacion-larga",
+      "heapMb": 26.77,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 262.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.83,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 267.6,
+      "segment": "navegacion-larga",
+      "heapMb": 26.92,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 272.6,
+      "segment": "navegacion-larga",
+      "heapMb": 26.84,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 277.6,
+      "segment": "navegacion-larga",
+      "heapMb": 26.85,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 282.7,
+      "segment": "navegacion-larga",
+      "heapMb": 26.86,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 288.1,
+      "segment": "navegacion-larga",
+      "heapMb": 26.88,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 293.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.89,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 298.4,
+      "segment": "navegacion-larga",
+      "heapMb": 26.89,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 303.6,
+      "segment": "navegacion-larga",
+      "heapMb": 26.91,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 308.9,
+      "segment": "navegacion-larga",
+      "heapMb": 26.92,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 314.2,
+      "segment": "navegacion-larga",
+      "heapMb": 26.93,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 319.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.01,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 324.6,
+      "segment": "navegacion-larga",
+      "heapMb": 27.01,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 330,
+      "segment": "navegacion-larga",
+      "heapMb": 27.01,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 335.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.04,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 340.5,
+      "segment": "navegacion-larga",
+      "heapMb": 27.09,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 345.8,
+      "segment": "navegacion-larga",
+      "heapMb": 27.09,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 350.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 355.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 361,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 366,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 371.1,
+      "segment": "navegacion-larga",
+      "heapMb": 27.09,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 376.3,
+      "segment": "navegacion-larga",
+      "heapMb": 27.09,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 381.5,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 386.7,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 392.1,
+      "segment": "navegacion-larga",
+      "heapMb": 27.13,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 397.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 402.7,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 407.7,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 413.1,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 418.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 423.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 428.6,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 433.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 439,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 444.2,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 449.6,
+      "segment": "navegacion-larga",
+      "heapMb": 27.13,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 455,
+      "segment": "navegacion-larga",
+      "heapMb": 27.13,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 460.2,
+      "segment": "navegacion-larga",
+      "heapMb": 27.09,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 465.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.05,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 470.8,
+      "segment": "navegacion-larga",
+      "heapMb": 27.05,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 476.1,
+      "segment": "navegacion-larga",
+      "heapMb": 27.06,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 481.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.06,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 486.8,
+      "segment": "navegacion-larga",
+      "heapMb": 27.06,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 491.8,
+      "segment": "navegacion-larga",
+      "heapMb": 27.09,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 497.2,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 502.5,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 507.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.08,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 512.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 518,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 523.5,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 528.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 534.3,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 539.7,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 544.8,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 549.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 554.9,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 560.3,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 565.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 570.6,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 575.7,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 581.1,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 586.1,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 591.5,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 596.6,
+      "segment": "navegacion-larga",
+      "heapMb": 27.11,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 600.4,
+      "segment": "navegacion-larga",
+      "heapMb": 27.1,
+      "geometries": 112,
+      "textures": 10
+    },
+    {
+      "t": 601.3,
+      "segment": "navegacion-larga",
+      "heapMb": 27.02,
+      "geometries": 112,
+      "textures": 10
+    }
+  ],
+  "pageErrors": []
+}

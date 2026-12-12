@@ -1238,3 +1238,40 @@ No hecho (límites):
   - Cómo jugar: los consejos 2-4 son propios (el plan solo da el primero); conviene revisarlos con diseño.
   - Solo se verifica el HUD en la escena con tormenta (semilla 1); no se prueba el aviso de kraken ni el de vía de agua
     en el mismo test de layout.
+
+## M14.1 · Sonda de rendimiento
+
+**Entorno.** Xeon 2,10 GHz, 4 CPU; Chromium 158.0.8127.88 headless; WebGL por software (ANGLE Vulkan, SwiftShader). Sin GPU real: los tiempos de render son CPU de software, no GPU; el objetivo de 60 fps en portátil sigue siendo una validación humana.
+
+**Herramienta.** `npm run perf` (`scripts/perf-probe.ts`): construye con `VITE_TEST=1`, sirve en el 4180 (o `PERF_URL`), escribe `captures/M14/perf.json` y sale con código 1 si falla un presupuesto. Flags: `--short`, `PERF_SEED` (por defecto 1). Hooks nuevos solo en test: `perfDrain()` (muestras por tick de sim, `renderer.render` por frame, draw calls, triángulos).
+
+**Ruta.** 60 s navegando (viento fijo 6 m/s, sin entrada); 30 s en la isla mayor de la semilla con 6 enemigos; 30 s de kraken (la sim avanza con `step()` hasta 745 s, porque `setTime` no mueve el reloj de la sim y la llegada del kraken es a 740 s); luego navegación hasta 600 s con memoria tras `gc` cada 5 s.
+
+**Resultados finales** (semilla 1, sin defecto, `passed: true`):
+
+| Presupuesto | Medido | Límite | Estado |
+|---|---|---|---|
+| sim p95 / p99 ms por tick | 0,9 / 1,2 | < 3 / < 5 | cumple |
+| render CPU p95 ms por frame | 2,4 (p99 3,1; máx 350 en el primer frame) | < 6 | cumple |
+| draw calls p95 | 150 | < 250 | cumple |
+| triángulos máx | 111 552 | < 800 000 | cumple |
+| kraken visible | 17 muestras con tentáculos, 39 con ojo | > 0 | cumple |
+| memoria JS minuto 2 a 10 | 26,61 → 27,08 MB (+1,77 %) | ±10 % | cumple |
+
+Por tramo, sim p95 es 0,6–0,9 ms y render p95 es 2,0–2,5 ms. Sin errores de página.
+
+**Medición de memoria.** El avance del kraken consume unos 36 s de reloj de pared, así que la ventana de minuto 2 es [120, 150] s (la primera corrida, con [115, 125], quedó vacía y dio `null`).
+
+**Defecto plantado.** Busy-wait de 4 ms en `Simulation.step` (`src/sim/simulation.ts`): sim p95 4,8 ms y p99 5,9 ms, la sonda sale con código 1. Revertido; sin diferencias con HEAD.
+
+**Gates.** tsc limpio; purity OK (61 archivos); vitest 576 pasan; build OK (sin cadena `__game` en el bundle); scene-audit exit 0.
+
+**E2E completo (una vez):** 43 pasan, 6 fallan. Los fallos no vienen de los cambios de M14.1 (solo añaden muestras y un hook de drenaje):
+- `core-loop.spec.ts` (victoria y derrota): buscan `end-screen`, que M13.4 sustituyó por la pantalla de resultados (`EndScreen` sin uso).
+- `menu.spec.ts` (teclado en el título y panel de ajustes en 3 resoluciones): `locator('.sos-panel')` resuelve a 2 elementos (ajustes y Cómo jugar comparten clase). Código de M13.
+
+No está confirmado en HEAD sin cambios; el diagnóstico sale de los selectores y el código.
+
+**Pendiente / no hecho:** perfil por sistema (sim, océano, vegetación, enemigos, audio) sin cronómetros; ninguna optimización (M14.2); verificación en GPU real; la sonda mide solo el lado del cliente con tiempo de pared; `captures/M13/*.png` quedan modificados por las pruebas e2e (no restaurados, no son de M14).
+
+**Arreglo de e2e (M14.1).** Los 6 fallos de la corrida anterior eran selectores de M13: `core-loop` buscaba `end-screen` (retirado en M13.4) y `menu` tenía dos `.sos-panel`. Ahora `core-loop` usa la pantalla de resultados (testid `results`, encabezado VICTORIA/DERROTA, botón "Otra vez"), sin cambiar lo que comprueba; `menu` usa el testid nuevo `settings-panel`. Defecto plantado (título de derrota incorrecto): el test de derrota falla; revertido. e2e completo: 49 passed, E2E_EXIT=0.

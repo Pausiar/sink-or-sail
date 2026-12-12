@@ -7,6 +7,18 @@ import type { Ocean, OceanParams } from './render/ocean';
 import type { SkyDome } from './render/sky';
 import type { FxRecord } from './render/fx/hitFx';
 
+/** Muestras crudas de la sonda de rendimiento (M14.1): se acumulan por frame y se vacían con perfDrain(). */
+export interface PerfSeries {
+  /** Ms de sim por tick (cada llamada a stepOnce del bucle de frame). */
+  simTickMs: number[];
+  /** Ms de renderer.render(scene, camera) por frame (solo la escena principal, sin manos). */
+  renderCallMs: number[];
+  /** Llamadas de dibujo por frame (escena principal). */
+  drawCalls: number[];
+  /** Triángulos por frame (escena principal). */
+  triangles: number[];
+}
+
 /** Tiempos medidos por el cliente (ms). */
 export interface PerfSample {
   /** Tiempo gastado en la sim en el último frame (o en la última llamada a step). */
@@ -66,6 +78,8 @@ export interface GameHooks {
   /** Modo de depuración: las teclas R/F/X y flechas mandan la vela, el timón y el ancla sin puesto (solo pruebas). */
   debugDirectControl(on: boolean): void;
   perf(): PerfSample;
+  /** Devuelve las muestras crudas acumuladas desde la última llamada y las vacía (M14.1). */
+  perfDrain(): PerfSeries;
   /** Coloca la cámara en un preset fijo (PLAN.md §1.4). */
   camera(preset: CameraPresetName): void;
   /** Cámara de inspección en coordenadas de la sim (capturas de M5). noFog quita la niebla para vistas aéreas. */

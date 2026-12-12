@@ -85,9 +85,9 @@ test('el teclado navega el título con flechas y Enter', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('button', { name: 'Ajustes' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.sos-panel')).toBeVisible();
+  await expect(page.getByTestId('settings-panel')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.sos-panel')).toBeHidden();
+  await expect(page.getByTestId('settings-panel')).toBeHidden();
   expect(await appPhase(page)).toBe('menu');
 });
 
@@ -131,7 +131,7 @@ for (const vp of VIEWPORTS) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await openTitle(page);
     await page.getByRole('button', { name: 'Ajustes' }).click();
-    const panel = page.locator('.sos-panel');
+    const panel = page.getByTestId('settings-panel');
     await expect(panel).toBeVisible();
     await page.waitForTimeout(500);
     await page.screenshot({ path: resolve(CAPTURE_DIR, `ajustes-${vp.name}.png`) });
@@ -142,13 +142,13 @@ for (const vp of VIEWPORTS) {
     expect(pb!.x + pb!.width).toBeLessThanOrEqual(vp.width + 0.5);
     expect(pb!.y + pb!.height).toBeLessThanOrEqual(vp.height + 0.5);
     // Cada fila visible dentro del panel, sin desbordar en horizontal y sin solaparse entre filas.
-    const rows = await boxesOf(page, '.sos-panel .sos-row');
+    const rows = await boxesOf(page, '[data-testid=settings-panel] .sos-row');
     expect(rows.length).toBe(10);
     for (const r of rows) {
       expect(r.x, `${r.label} fuera del panel`).toBeGreaterThanOrEqual(pb!.x - 0.5);
       expect(r.x + r.w, `${r.label} desborda el panel`).toBeLessThanOrEqual(pb!.x + pb!.width + 0.5);
     }
-    const cut = await page.$$eval('.sos-panel .sos-row span', (els) => els.filter((e) => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1).length);
+    const cut = await page.$$eval('[data-testid=settings-panel] .sos-row span', (els) => els.filter((e) => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1).length);
     expect(cut).toBe(0);
     expectLayoutOk(rows, { width: pb!.x + pb!.width, height: pb!.y + pb!.height });
   });

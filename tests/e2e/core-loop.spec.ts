@@ -121,9 +121,11 @@ test('llegar a la bocana muestra la pantalla de victoria', async ({ page }) => {
   await step(page, 1);
 
   expect((await state(page)).phase).toBe('won');
-  await expect(page.getByTestId('end-screen')).toBeVisible();
-  await expect(page.getByTestId('end-title')).toHaveText('VICTORIA');
-  await expect(page.getByTestId('end-detail')).toHaveText('Has llegado al puerto.');
+  // Pantalla de resultados (M13.4): cinemática de 5 s de reloj de pared y luego el panel con el título y el rango.
+  const results = page.getByTestId('results');
+  await expect(results).toBeVisible();
+  await expect(results.getByRole('heading', { name: 'VICTORIA' })).toBeVisible({ timeout: 15_000 });
+  await expect(results.locator('.sos-rank')).toContainText('Rango:');
   await page.screenshot({ path: resolveShot('hud-won.png') });
 });
 
@@ -141,9 +143,9 @@ test('hundirse muestra la derrota tras 6 s de sim; R reinicia con una simulació
     expect((await state(page)).phase).toBe('playing');
     await step(page, 80);
     expect((await state(page)).phase).toBe('lost');
-    await expect(page.getByTestId('end-title')).toHaveText('DERROTA');
-    await expect(page.getByTestId('end-detail')).toHaveText('El barco se ha hundido.');
-    await expect(page.getByTestId('end-screen')).toContainText('R: reiniciar');
+    const results = page.getByTestId('results');
+    await expect(results.getByRole('heading', { name: 'DERROTA' })).toBeVisible({ timeout: 15_000 });
+    await expect(results.getByRole('button', { name: 'Otra vez' })).toBeVisible();
     if (round === 1) await page.screenshot({ path: resolveShot('hud-lost.png') });
 
     // R: la sim anterior se libera (dispose) y se crea una nueva con la misma semilla; el tick vuelve a 0.
@@ -153,7 +155,7 @@ test('hundirse muestra la derrota tras 6 s de sim; R reinicia con una simulació
     expect(fresh.phase).toBe('playing');
     expect(fresh.hull.floodL).toBe(0);
     expect(fresh.seed).toBe(SEED);
-    await expect(page.getByTestId('end-screen')).toBeHidden();
+    await expect(page.getByTestId('results')).toBeHidden();
     expect(await page.evaluate(() => window.__game!.disposedSims())).toBe(round);
   }
 

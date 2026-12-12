@@ -133,6 +133,7 @@ export class SettingsPanel {
     this.current = initial;
     this.el = document.createElement('div');
     this.el.className = 'sos-panel sos-ui';
+    this.el.dataset.testid = 'settings-panel';
     this.el.hidden = true;
     this.el.setAttribute('role', 'dialog');
     this.el.setAttribute('aria-label', 'Ajustes');

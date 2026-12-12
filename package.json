@@ -11,6 +11,7 @@
     "e2e": "playwright test",
     "sim": "tsx scripts/sim-run.ts",
     "capture": "tsx scripts/capture.ts",
+    "perf": "tsx scripts/perf-probe.ts",
     "check": "bash scripts/check-all.sh"
   },
   "repository": {

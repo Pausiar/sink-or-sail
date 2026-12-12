@@ -71,6 +71,7 @@ import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
 import {
   type PerfSample,
+  type PerfSeries,
   installTestHooks,
   type RenderPose,
   sampleWaterHeightsGPU,
@@ -414,6 +415,12 @@ let paused = false;
 let ready = false;
 let frames = 0;
 const perf: PerfSample = { simMs: 0, renderMs: 0, frames: 0, drawCalls: 0, triangles: 0 };
+/** Muestras crudas para la sonda de rendimiento (M14.1). Tope por seguridad: 200 000 entradas por serie. */
+const perfSeries: PerfSeries = { simTickMs: [], renderCallMs: [], drawCalls: [], triangles: [] };
+const PERF_SERIES_CAP = 200_000;
+function pushPerf(arr: number[], v: number): void {
+  if (arr.length < PERF_SERIES_CAP) arr.push(v);
+}
 /** Cámara de inspección (solo pruebas y capturas): pose fija en coordenadas de vista; noFog quita la niebla. */
 let viewOverride: { pos: THREE.Vector3; target: THREE.Vector3; noFog: boolean } | null = null;
 
@@ -659,10 +666,14 @@ function render(alpha: number): void {
   const litR = sim.lanternRadiusM();
   lantern.intensity = litR > 0 ? LANTERN_INTENSITY_CD : 0;
   lantern.distance = litR > 0 ? litR : 0;
+  const rc0 = performance.now();
   renderer.render(scene, camera);
+  pushPerf(perfSeries.renderCallMs, performance.now() - rc0);
   // Llamadas de dibujo y triángulos de la escena principal (incluye el pase de sombras). Se leen antes de las manos, que reinician el contador.
   perf.drawCalls = renderer.info.render.calls;
   perf.triangles = renderer.info.render.triangles;
+  pushPerf(perfSeries.drawCalls, perf.drawCalls);
+  pushPerf(perfSeries.triangles, perf.triangles);
   if (firstPersonActive && me) {
     const mode: HandsMode = me.station?.type === 'helm' ? 'helm' : me.frame === 'world' ? 'swim' : 'idle';
     hud.update(interactPrompt(me, st.players.filter((q) => q.id !== LOCAL_PLAYER_ID), st.ship, st.installedUpgrades));
@@ -803,6 +814,15 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     perf() {
       return { ...perf };
     },
+    perfDrain() {
+      const out: PerfSeries = {
+        simTickMs: perfSeries.simTickMs.splice(0),
+        renderCallMs: perfSeries.renderCallMs.splice(0),
+        drawCalls: perfSeries.drawCalls.splice(0),
+        triangles: perfSeries.triangles.splice(0),
+      };
+      return out;
+    },
     camera(preset) {
       viewOverride = null;
       rig.setPreset(preset);
@@ -925,7 +945,9 @@ function frame(now: number): void {
         acc = 0;
         break;
       }
+      const tk0 = performance.now();
       stepOnce();
+      pushPerf(perfSeries.simTickMs, performance.now() - tk0);
       acc -= DT;
       steps++;
     }

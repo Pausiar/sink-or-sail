@@ -644,6 +644,12 @@ export class Simulation {
     return { y: waterHeightWorld(env, x, z), land: false };
   }
 
+  /** Tormenta activa en timeS según el calendario (M10.1), o null. Solo lectura: el cliente la usa para lluvia y rayos. */
+  stormAt(timeS: number): { startS: number; durationS: number; windSpeed: number; waveScale: number } | null {
+    this.assertAlive('stormAt');
+    return this.stormCalendar.stormAt(timeS);
+  }
+
   /** Director de la partida (M10.1): la tirada del kraken y el calendario de tiburones. */
   getDirector(): Director {
     this.assertAlive('getDirector');

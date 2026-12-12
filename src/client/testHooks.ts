@@ -100,6 +100,17 @@ export interface GameHooks {
     readonly skipped: number;
     readonly playerHits: number;
   };
+  /** Amenazas del mar dibujadas en el último frame (M10.4): tiburones, tentáculos, ojo, burbujas, lluvia y destello. */
+  threatStats(): {
+    readonly sharks: number;
+    readonly sharkJumps: number;
+    readonly tentaclesUp: number;
+    readonly tentaclesDrawn: number;
+    readonly eyeVisible: boolean;
+    readonly bubbles: number;
+    readonly rainStreaks: number;
+    readonly flash: number;
+  };
   /** Viñeta de daño (0 a 1) y golpes recibidos (M9.5). */
   hudState(): { readonly vignette: number; readonly damageHits: number };
 }

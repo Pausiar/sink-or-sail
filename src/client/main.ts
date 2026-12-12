@@ -24,7 +24,9 @@ import { OCEAN_SHORE_MAX } from './render/oceanShader';
 import { ShipView } from './render/views/shipView';
 import { ItemViews, aimTarget, type ShowcaseInfo } from './render/views/itemViews';
 import { inventoryBarView, DamageHud } from './ui/hud';
-import { EnemyViews } from './render/views/enemyViews';
+import { EnemyViews, ThreatViews } from './render/views/enemyViews';
+import { RainView } from './render/fx/rain';
+import { LightningView } from './render/fx/lightning';
 import { addToSlots } from '../sim/player/inventory';
 import { itemDef, type ItemDefId } from '../sim/items/itemDefs';
 import { HoleView } from './render/views/holeView';
@@ -211,6 +213,9 @@ const hitFx = new HitFx(shake, {
 scene.add(hitFx.group);
 // Enemigos de isla y restos (M9.5): esqueletos y serpientes en el mundo; restos de cubierta en el grupo del barco.
 const enemyViews = new EnemyViews(scene, shipView.group);
+const threatViews = new ThreatViews(scene, shipView.group);
+const rainView = new RainView(scene);
+const lightningView = new LightningView(scene);
 const damageHud = new DamageHud(document.body);
 let playerHits = 0;
 const dummyView = new DummyView();
@@ -363,11 +368,31 @@ function stepTicks(n: number): void {
  * Parámetros del océano. Olas y viento salen de la sim (la misma física que el barco flota);
  * el look solo cambia color, cielo y niebla. El tiempo del agua es el de la sim, no el reloj de pared.
  */
+/** Oleaje efectivo: el de la sim por la tormenta activa (la misma cuenta que la física del barco). */
+function seaWaveScale(timeS: number): number {
+  const storm = sim.stormAt(timeS);
+  return sim.getState().waveScale * (storm ? storm.waveScale : 1);
+}
+
+/**
+ * Oscurecimiento del agua (M10.4 aviso): sube durante los 20 s previos a la llegada del kraken y se mantiene
+ * mientras está en el agua. Lo calcula la sim (krakenArriveS, kraken); aquí solo se traduce a un uniform.
+ */
+function dreadAt(timeS: number): number {
+  const st = sim.getState();
+  if (st.krakenArriveS !== null) {
+    const start = st.krakenArriveS - TUNING.director.krakenWarnS;
+    return Math.min(1, Math.max(0, (timeS - start) / TUNING.director.krakenWarnS));
+  }
+  return st.kraken ? 0.6 : 0;
+}
+
 function oceanParams(): OceanParams {
   const p = LOOK_PRESETS[currentLook];
   const st = sim.getState();
   return {
-    waveScale: st.waveScale,
+    waveScale: seaWaveScale(st.timeS),
+    dread: dreadAt(st.timeS),
     windDir: st.windDir,
     sunDir: presetSunDirection(p),
     sunColor: p.sunColor,
@@ -411,6 +436,19 @@ function render(alpha: number): void {
     debris: hullSt.debris,
     renderTimeS: renderClockS,
   });
+  // Amenazas del mar (M10.4): tiburones, tentáculos, ojo y burbujas; lluvia y rayos según la tormenta de la sim.
+  const stormNow = sim.stormAt(hullSt.timeS);
+  threatViews.update({
+    sharks: hullSt.sharks,
+    kraken: hullSt.kraken,
+    krakenArriveS: hullSt.krakenArriveS,
+    ship: hullSt.ship ? { pos: shipView.group.position, quat: shipView.group.quaternion } : null,
+    waterY: (x, z) => waterHeightAt(x, z, hullSt.timeS, seaP.waveScale, seaP.windDir),
+    renderTimeS: renderClockS,
+    simTimeS: hullSt.timeS,
+  });
+  rainView.update(camera.position, stormNow ? 1 : 0, renderClockS);
+  lightningView.update(stormNow, hullSt.timeS, shipView.group.position);
   const hpMe = hullSt.players.find((p) => p.id === LOCAL_PLAYER_ID);
   if (hpMe) damageHud.setHealth(hpMe.health, TUNING.player.healthMax);
   const fxAngles = hitFx.update(frameDeltaS, renderClockS);
@@ -554,6 +592,9 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     enemyStats() {
       return { ...enemyViews.getStats(), playerHits };
+    },
+    threatStats() {
+      return { ...threatViews.getStats(), rainStreaks: rainView.getDrawn(), flash: lightningView.lastIntensity() };
     },
     hudState() {
       return { vignette: damageHud.vignetteOpacity(), damageHits: playerHits };

@@ -10,6 +10,8 @@ export interface OceanParams {
   sunColor: string;
   fogColor: string;
   fogDensity: number;
+  /** Oscurecimiento del agua 0..1 (aviso del kraken, M10.4). */
+  dread?: number;
   /** Color del cenit del cielo, para el reflejo. Por defecto el del preset 'clear'. */
   zenithColor?: string;
   /** Visibilidad del sol (0 = oculto). Por defecto 1. */
@@ -88,6 +90,7 @@ export class Ocean {
     u.uSunVisibility!.value = params.sunVisibility ?? 1;
     (u.uFogColor!.value as THREE.Color).set(params.fogColor);
     u.uFogDensity!.value = params.fogDensity;
+    u.uDread!.value = params.dread ?? 0;
     (u.uZenithColor!.value as THREE.Color).set(params.zenithColor ?? LOOK_PRESETS.clear.zenithColor);
     u.uHullMaskOn!.value = params.hullInverse ? 1 : 0;
     const shores = (params.shoreCircles ?? []).slice(0, OCEAN_SHORE_MAX);

@@ -814,3 +814,66 @@ Tests del criterio que no cubren lo que dice el plan:
 
 No hecho: M10.4 (vistas, capturas `captures/M10/`), M10.5 (balance del explorador con todo activado), lluvia y rayos,
 "golpes de mar" más allá de la ola ×2,8, y la lógica de pelea del bot contra el kraken.
+
+## M10.4 · Vistas (cliente)
+
+Hecho (sin commit):
+- `src/client/render/views/enemyViews.ts`: `ThreatViews` (tiburones en pool de 3: aleta de ExtrudeGeometry y sombra;
+  el cuerpo aparece al saltar si carga a menos de 10 m; tentáculos con `TubeGeometry` recalculada por frame desde
+  `tentaclePoints(t, renderTimeS)`, función pura; ventosas por `InstancedMesh` 4×8; ojo que asoma a 20 m; burbujas
+  por `InstancedMesh` durante los 20 s del aviso). `hash01` determinista para todo lo aleatorio del cliente.
+- `src/client/render/fx/rain.ts`: 600 trazos en pool, posiciones por hash, `setDrawRange` según intensidad.
+- `src/client/render/fx/lightning.ts`: destellos en instantes fijos del reloj de la sim (cada 4 s dentro de la
+  tormenta, desplazados por hash), luz puntual de 0,25 s. `flashIntensity` es pura.
+- `src/client/render/oceanShader.ts` / `ocean.ts`: uniform `uDread` (oscurecimiento 0,6). `main.ts` lo calcula en
+  `dreadAt` (rampa de 20 s antes de la llegada; 0,6 con el kraken en el agua).
+- `main.ts`: el oleaje del océano y el de la función de altura ya usan el factor de tormenta (`seaWaveScale`, misma
+  cuenta que `Simulation.seaEnv`). Antes solo se usaba `st.waveScale`, así que la tormenta no se veía en el mar.
+- `simulation.ts`: `stormAt(timeS)` de solo lectura para el cliente.
+- `testHooks.ts`: `threatStats()` (solo DEV/VITE_TEST).
+- `scripts/capture.ts`: `--milestone M10` → `captureThreatScenes`.
+- `tests/e2e/threats.spec.ts` (2 pruebas, semilla 1).
+
+Capturas (`captures/M10/`), revisadas a mano:
+- `shark-fin.png`: aleta y sombra sobre el agua, legible.
+- `kraken-warning.png`: aérea; burbujas visibles como puntos pequeños alrededor del barco. Sin tentáculos. El
+  oscurecimiento del agua no se aprecia a simple vista: no lo confirmo.
+- `kraken-rise.png`: tentáculo púrpura alzado en arco contra el casco, legible tras engrosarlo a radio 0,16 m.
+- `kraken-slam.png`: tentáculo aplastado junto a la línea de flotación, con ventosas visibles; se distingue del alzado.
+- `storm.png`: lluvia y olas altas, legibles. El destello (intensidad 3,3 en el hook) no se aprecia claramente en la
+  imagen: no lo confirmo visualmente.
+
+Draw calls medidas: 78–109 en las capturas (tope 250; el script falla por encima).
+
+Pruebas: tsc, purity (58 archivos), vitest 56/485, build, scene-audit exit 0, e2e completo 21/21 una vez.
+Defecto plantado: tentáculos nunca dibujados → falla la prueba del kraken ("dibujados antes del primer golpe"). Revertido.
+
+No verificado / no hecho:
+- El ojo del kraken no sale en ninguna captura (ángulo fijo a 20 m fuera de encuadre); `eyeVisible` solo se comprueba
+  en el hook.
+- Salto del tiburón al embestir: no hay captura (`sharkJumps` = 0 en las capturas, que son de círculo).
+- El oscurecimiento del agua no está verificado visualmente.
+- Sin cambios en `hud.ts`. Sin pruebas unitarias nuevas para `tentaclePoints` ni `flashIntensity`.
+- M10.5 (balance) no empezado.
+
+### M10.4 · Corrección tras revisión del coordinador
+
+Cambios: sombra oscura del kraken bajo el agua (disco de 9 m que se acerca de 36 a 14 m durante el aviso), burbujas
+de 120 instancias con radio de hasta ~0,6 m repartidas sobre la sombra, uDread con factor 0,55 (antes 0,6), ojo de
+radio 2,2 m asomando a 20 m (EYE_DIST_M, EYE_ANGLE_RAD exportados), tentáculo de radio 0,16 m con ventosas de 0,12 m.
+Rayo: destello normalizado 0..1 (sim), luz puntual de 900 cd y velo blanco en DOM con opacidad hasta 0,55 (solo cliente).
+Capturas: el hook renderPose() da la pose del casco que se dibuja; las cámaras de cubierta van a popa y a un costado
+(el centro del barco está dentro del rollo de vela y el palo).
+
+Capturas actuales (`captures/M10/`):
+- shark-fin.png: aleta y sombra sobre el agua. Legible.
+- shark-lunge.png: tiburón con el cuerpo fuera del agua junto al casco durante la embestida. Legible, pero el salto es parcial.
+- storm.png: lluvia y oleaje altos. El destello se ve como velo blanco-azulado en la imagen, no como rayo. Hook flash 0,88.
+- kraken-warning.png (desde cubierta): disco oscuro bajo el agua con burbujas grandes encima. Legible como peligro.
+- kraken-eye.png (desde cubierta): ojo blanco con pupila a 20 m. Legible.
+- kraken-rise.png (desde cubierta): tentáculo morado alzado sobre la borda, pero parcialmente tapado por la borda y pequeño. Legible solo en parte.
+- kraken-slam.png (desde el mar, lateral, no desde cubierta): rollo morado con ventosas blancas en la línea de flotación contra el casco. Legible pero pequeño. Desde cubierta no se veía: el golpe queda bajo la borda.
+
+Pruebas: tsc, purity, vitest 56/485, build, scene-audit exit 0, e2e 21/21 (una vez). Draw calls 90-113 (tope 250).
+No verificado: oscurecimiento del agua sin disco (solo se aprecia con la sombra); el destello no tiene una captura con
+rayo visible.

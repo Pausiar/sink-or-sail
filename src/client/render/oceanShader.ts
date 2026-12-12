@@ -226,6 +226,7 @@ uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uDread;
 uniform vec3 uZenithColor;
 // Círculos de isla (x, z, radio) en coordenadas de vista, para la espuma de orilla.
 uniform vec4 uShore[${OCEAN_SHORE_MAX}];
@@ -295,6 +296,8 @@ void main() {
   float dist = length(cameraPosition - vWorldPos);
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, fogFactor);
+  // Aviso del kraken (M10.4): el agua se oscurece antes de que aparezca.
+  gl_FragColor.rgb *= 1.0 - 0.55 * uDread;
   #include <colorspace_fragment>
 #endif
 }
@@ -319,6 +322,7 @@ export function createOceanUniforms(): OceanUniforms {
     uShallowColor: { value: new THREE.Color('#2a9d8f') },
     uFogColor: { value: new THREE.Color('#b7d4ee') },
     uFogDensity: { value: 0.0009 },
+    uDread: { value: 0 },
     uZenithColor: { value: new THREE.Color('#2f67b0') },
     uHullInverse: { value: new THREE.Matrix4() },
     uHullMaskOn: { value: 0 },

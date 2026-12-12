@@ -679,6 +679,8 @@ async function main(): Promise<void> {
       await captureCombatScenes(browser, baseUrl, outDir, failures);
     } else if (milestone === 'M9') {
       await captureEnemyScenes(browser, baseUrl, outDir, failures);
+    } else if (milestone === 'M10') {
+      await captureThreatScenes(browser, baseUrl, outDir, failures);
     } else {
       await captureLookGrid(browser, baseUrl, outDir, failures);
     }
@@ -829,5 +831,193 @@ async function captureEnemyScenes(browser: Browser, baseUrl: string, outDir: str
   await swingUntilDead(sn);
 
   await page.close();
+  await probe.close();
+}
+
+/**
+ * Amenazas del mar (PLAN.md M10.4), semilla 1: tiburón desde 269 s, kraken llega a 740 s (aviso desde 720 s),
+ * tormenta 445-600 s. captures/M10/{shark-fin,shark-lunge,storm,kraken-warning,kraken-eye,kraken-rise,kraken-slam}.png.
+ * Los tentáculos y el aviso avanzan con step() (setTime solo mueve el director). Las cámaras de cubierta usan la
+ * pose del barco de la sim (pos + quat) aplicada a puntos locales de cubierta.
+ */
+async function captureThreatScenes(browser: Browser, baseUrl: string, outDir: string, failures: string[]): Promise<void> {
+  const probe = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: SHOT_WIDTH, height: SHOT_HEIGHT } });
+  watchPage(page, failures);
+  await page.goto(`${baseUrl}?seed=1`);
+  await page.waitForFunction(() => window.__game?.ready === true, undefined, { timeout: READY_TIMEOUT_MS, polling: 100 });
+  const THREE = await import('three');
+  const { flashTimeS } = await import('../src/client/render/fx/lightning');
+  const { EYE_ANGLE_RAD, EYE_DIST_M } = await import('../src/client/render/views/enemyViews');
+  const { SHIP_SHAPE, hullHalfWidthAt } = await import('../src/sim/ship/shipShape');
+  const { TUNING } = await import('../src/shared/tuning');
+  const STORM_START_S = 445.368824377656;
+  const ARRIVE_S = 740;
+  const deckY = SHIP_SHAPE.deckY;
+  const railY = deckY + TUNING.deck.railHeightM;
+  // Ojo de cámara de cubierta: a popa y a un costado del palo y del rollo de vela (el centro del barco queda dentro del aparejo).
+  const DECK_EYE_AFT = { x: 2.2, y: deckY + 1.6, z: -5.5 };
+  await page.evaluate(() => window.__game?.pause());
+  type Pt = { x: number; y: number; z: number };
+  type Ship = { pos: Pt; quat: { x: number; y: number; z: number; w: number } };
+  type Tent = { state: string; timerS: number; side: number; z: number };
+  // Pose del casco tal como se dibuja (renderPose), no la de la sim: así los puntos locales coinciden con el modelo.
+  const shipPose = async (): Promise<Ship> => {
+    const r = await page.evaluate(() => window.__game!.renderPose());
+    return {
+      pos: { x: r.ship.pos[0], y: r.ship.pos[1], z: r.ship.pos[2] },
+      quat: { x: r.ship.quat[0], y: r.ship.quat[1], z: r.ship.quat[2], w: r.ship.quat[3] },
+    };
+  };
+  const toWorld = (ship: Ship, local: Pt): Pt => {
+    const v = new THREE.Vector3(local.x, local.y, local.z).applyQuaternion(
+      new THREE.Quaternion(ship.quat.x, ship.quat.y, ship.quat.z, ship.quat.w),
+    );
+    return { x: ship.pos.x + v.x, y: ship.pos.y + v.y, z: ship.pos.z + v.z };
+  };
+  const look = (pos: Pt, target: Pt): Promise<void> =>
+    page.evaluate(
+      ([p, t]: readonly [Pt, Pt]) => window.__game?.lookFrom(p, t, false),
+      [pos, target] as const,
+    );
+  const shot = async (name: string, aerial: boolean): Promise<void> => {
+    const file = resolve(outDir, `${name}.png`);
+    await page.screenshot({ path: file });
+    const single = await isSingleColor(probe, file);
+    const calls = await page.evaluate(() => window.__game?.perf().drawCalls ?? -1);
+    const stats = await page.evaluate(() => window.__game?.threatStats());
+    console.log(`${name}: ${file} (draw calls ${calls}) ${JSON.stringify(stats)}${single ? ' (UN SOLO COLOR)' : ''}`);
+    if (single) failures.push(`captura de un solo color: ${name}`);
+    if (aerial && calls > 250) failures.push(`presupuesto de draw calls superado en ${name}: ${calls} > 250`);
+  };
+  // Cámara de cubierta: ojo en un punto local del barco, mirando a un punto local.
+  const deckLook = async (eyeLocal: Pt, targetLocal: Pt): Promise<void> => {
+    const pose = await shipPose();
+    await look(toWorld(pose, eyeLocal), toWorld(pose, targetLocal));
+  };
+  const aerial = async (): Promise<void> => {
+    const c = (await shipPose()).pos;
+    await look({ x: c.x, y: c.y + 30, z: c.z - 45 }, { x: c.x, y: c.y, z: c.z });
+  };
+  const tentacles = (): Promise<Tent[]> =>
+    page.evaluate(() => {
+      const st = window.__game?.state() as { kraken?: { tentacles: Tent[] } | null } | undefined;
+      return st?.kraken?.tentacles ?? [];
+    });
+  // Punto del ojo del kraken en el mundo (mismo cálculo que ThreatViews).
+  const eyeWorld = async (): Promise<Pt> => {
+    const pose = await shipPose();
+    const x = pose.pos.x + Math.cos(EYE_ANGLE_RAD) * EYE_DIST_M;
+    const z = pose.pos.z + Math.sin(EYE_ANGLE_RAD) * EYE_DIST_M;
+    const y = await page.evaluate(([px, pz]: readonly [number, number]) => window.__game!.waterHeightCPU(px, pz), [x, z] as const);
+    return { x, y, z };
+  };
+  // Cubierta mirando al tentáculo del lado indicado: pose de alzado o de golpe a la altura de la borda.
+  const tentacleDeckLook = async (t: Tent): Promise<void> => {
+    const half = hullHalfWidthAt(deckY, t.z);
+    // Por encima de la botavara y de la borda: cámara alta a popa del tentáculo, mirando al lado del golpe.
+    await deckLook({ x: -t.side * 0.6, y: deckY + 3.2, z: t.z - 7 }, { x: t.side * (half + 0.6), y: railY - 0.2, z: t.z });
+  };
+
+  // 1. Aleta: tiburón en círculo, cámara baja a 6 m.
+  await page.evaluate(() => {
+    window.__game!.setTime(275);
+    window.__game!.step(2);
+  });
+  const sharkAt = () =>
+    page.evaluate(() => {
+      const st = window.__game?.state() as { sharks?: { x: number; z: number; state: string }[] } | undefined;
+      const list = st?.sharks ?? [];
+      return list.find((s) => s.state === 'charging') ?? list[0] ?? null;
+    }) as Promise<{ x: number; z: number; state: string } | null>;
+  const shark = await sharkAt();
+  if (!shark) failures.push('no hay tiburón en t=275 s');
+  else {
+    const wy = await page.evaluate(([x, z]: readonly [number, number]) => window.__game!.waterHeightCPU(x, z), [shark.x, shark.z] as const);
+    await look({ x: shark.x + 6, y: wy + 1.6, z: shark.z - 6 }, { x: shark.x, y: wy, z: shark.z });
+    await shot('shark-fin', false);
+  }
+  // 2. Embestida: avanza hasta que un tiburón salta al cargar y fotografía el salto desde el agua.
+  let jumped = false;
+  for (let i = 0; i < 800 && !jumped; i++) {
+    jumped = await page.evaluate(() => {
+      window.__game!.step(6);
+      return (window.__game!.threatStats()?.sharkJumps ?? 0) > 0;
+    });
+  }
+  if (!jumped) failures.push('ningún tiburón saltó al embestir');
+  else {
+    const s = await sharkAt();
+    if (s) {
+      const wy = await page.evaluate(([x, z]: readonly [number, number]) => window.__game!.waterHeightCPU(x, z), [s.x, s.z] as const);
+      await look({ x: s.x + 4, y: wy + 2.2, z: s.z - 6 }, { x: s.x, y: wy + 0.6, z: s.z });
+      await shot('shark-lunge', false);
+    }
+  }
+  // 3. Tormenta: en el instante del destello (0,02 s después de su inicio), vista aérea.
+  const flashT = flashTimeS({ startS: STORM_START_S } as never, 2) + 0.02;
+  await page.evaluate((t: number) => {
+    window.__game!.setTime(t);
+    window.__game!.step(1);
+  }, flashT);
+  await aerial();
+  await shot('storm', true);
+  const flash = await page.evaluate(() => window.__game?.threatStats()?.flash ?? 0);
+  if (flash < 0.5) failures.push(`el destello no llega a 0,5 en la captura: ${flash}`);
+  // 4. Aviso: 4 s antes de la llegada, cámara desde cubierta mirando a la sombra que se acerca.
+  await page.evaluate(() => {
+    window.__game!.setTime(736);
+    window.__game!.step(2);
+  });
+  {
+    const pose = await shipPose();
+    const d = 36 + (14 - 36) * 0.8;
+    const cx = pose.pos.x + Math.cos(EYE_ANGLE_RAD) * d;
+    const cz = pose.pos.z + Math.sin(EYE_ANGLE_RAD) * d;
+    const wy = await page.evaluate(([x, z]: readonly [number, number]) => window.__game!.waterHeightCPU(x, z), [cx, cz] as const);
+    await look(toWorld(pose, DECK_EYE_AFT), { x: cx, y: wy, z: cz });
+    await shot('kraken-warning', false);
+  }
+  // 5. Ojo: 0,7 s después de la llegada, con el kraken en el agua y sin tentáculos alzados todavía.
+  await page.evaluate((t: number) => {
+    window.__game!.setTime(t);
+    window.__game!.step(40);
+  }, ARRIVE_S - 0.5);
+  {
+    const pose = await shipPose();
+    const e = await eyeWorld();
+    await look(toWorld(pose, DECK_EYE_AFT), e);
+    await shot('kraken-eye', false);
+    const eyeVisible = await page.evaluate(() => window.__game?.threatStats()?.eyeVisible ?? false);
+    if (!eyeVisible) failures.push('el ojo no está visible tras la llegada');
+  }
+  // 6. Alzado: avanza hasta que un tentáculo esté en aviso a mitad de su tiempo.
+  let rising: Tent | null = null;
+  for (let i = 0; i < 1500 && !rising; i++) {
+    await page.evaluate(() => window.__game!.step(1));
+    rising = (await tentacles()).find((t) => t.state === 'warn' && t.timerS < 0.7) ?? null;
+  }
+  if (!rising) failures.push('ningún tentáculo llegó a la pose de aviso');
+  else {
+    await tentacleDeckLook(rising);
+    await shot('kraken-rise', false);
+  }
+  // 7. Golpe: el tentáculo en retract recién golpeado.
+  let struck: Tent | null = null;
+  for (let i = 0; i < 400 && !struck; i++) {
+    await page.evaluate(() => window.__game!.step(1));
+    struck = (await tentacles()).find((t) => t.state === 'retract' && t.timerS > 0.6) ?? null;
+  }
+  if (!struck) failures.push('ningún tentáculo llegó al golpe');
+  else {
+    // El golpe queda a la altura del agua, bajo la borda: se fotografía desde el mar, a 7 m del casco.
+    const half = hullHalfWidthAt(deckY, struck.z);
+    const waterLocalY = TUNING.ship.draftM;
+    await deckLook(
+      { x: struck.side * (half + 7), y: waterLocalY + 0.9, z: struck.z - 3 },
+      { x: struck.side * (half + 0.3), y: waterLocalY + 0.2, z: struck.z },
+    );
+    await shot('kraken-slam', false);
+  }
   await probe.close();
 }

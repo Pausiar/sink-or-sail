@@ -22,6 +22,7 @@ export const DRUM_DANCE_CHANCE = 0.5;
 export const DRUM_DANCE_S = 3;
 export const ACCORDION_SLEEP_CHANCE = 0.4;
 export const ACCORDION_SLEEP_S = 5;
+export const LURE_S = 20;
 export const TRUMPET_FLEE_S = 30;
 
 export const noiseStats = { annoyedTeammates: 0 };
@@ -73,6 +74,10 @@ export function applyNoise(id: ItemDefId, src: { x: number; z: number; radiusM: 
         setPhase(e, 'stunned');
         e.stunLeftS = DRUM_DANCE_S;
       } else setPhase(e, 'aggro');
+    } else if (id === 'bagpipe' && e.kind === 'skeleton') {
+      setPhase(e, 'aggro');
+      // El esqueleto camina hacia la fuente del ruido (señuelo, PLAN §2.8).
+      e.lure = { x: src.x, z: src.z, leftS: LURE_S };
     } else if (id === 'accordion' && e.kind === 'serpent') {
       if (accordionChoice(rng) === 'sleep') {
         setPhase(e, 'stunned');

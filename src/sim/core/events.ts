@@ -136,6 +136,8 @@ export interface MeleeHitEvent extends EventBase {
   readonly type: 'MeleeHit';
   readonly targetKind: 'dummy' | 'object' | 'enemy';
   readonly targetId: number;
+  /** Jugador que golpea (M11.2: todo evento atribuible a un jugador lo lleva). */
+  readonly playerId: PlayerId;
   readonly weaponId: string;
   readonly damage: number;
   readonly dead: boolean;
@@ -150,6 +152,8 @@ export interface EnemyHitEvent extends EventBase {
   readonly type: 'EnemyHit';
   readonly enemyId: number;
   readonly enemyKind: 'serpent' | 'skeleton' | 'shark' | 'kraken';
+  /** Jugador que golpea. Los tiburones y el kraken se golpean desde el barco o el agua por un jugador. */
+  readonly playerId: PlayerId;
   readonly damage: number;
   readonly dead: boolean;
   readonly stunned: boolean;
@@ -159,6 +163,8 @@ export interface EnemyHitEvent extends EventBase {
 /** Un enemigo muere; sus restos salen al pool de restos (PLAN.md M9.3). */
 export interface EnemyKilledEvent extends EventBase {
   readonly type: 'EnemyKilled';
+  /** Jugador que da el golpe final (M11.2). */
+  readonly playerId: PlayerId;
   readonly enemyId: number;
   readonly enemyKind: 'serpent' | 'skeleton' | 'shark' | 'kraken';
 }

@@ -35,6 +35,8 @@ export interface Enemy {
   stunLeftS: number;
   /** Recomposición del esqueleto (s hasta revivir) o null. */
   recomposeS: number | null;
+  /** Señuelo de la gaita (M11.2): el esqueleto camina hacia la fuente hasta `leftS` s o llegar. null = sin señuelo. */
+  lure: { x: number; z: number; leftS: number } | null;
   readonly nav: NavAgent;
 }
 
@@ -68,6 +70,7 @@ export function makeEnemy(id: number, kind: EnemyKind, islandIndex: number, spaw
     lungeVel: { x: 0, z: 0 },
     stunLeftS: 0,
     recomposeS: null,
+    lure: null,
     nav: new NavAgent(),
   };
 }

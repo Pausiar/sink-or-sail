@@ -955,7 +955,7 @@ Hecho: `src/sim/items/upgrades.ts`, `tests/unit/upgrades.test.ts` (12 pruebas). 
 - `Simulation.shipStats()`: acceso a las estadísticas.
 - Números por mejora (prueba cada una): vela XL ×1,15 área; casco ×0,75 daño y +0,8 ms umbral; timón ×1,3 giro y ×0,8 radio; cabrestante 2 s; bomba 12 L/s; catalejo 1200 m; farol 40 m y tiburones ×0,7; caja 90 s y máx. 6.
 
-Límite importante: las estadísticas NO están conectadas a la física ni a los sistemas (vela, timón, bomba, marca, farol, caja). Solo existe la capa y su prueba. El criterio "vela XL +10–17 % velocidad en través" necesita el cableado y no se ha medido.
+Cableado a los sistemas: ver «M11.2 · cierre» más abajo (la versión inicial de esta sección no tenía cableado).
 
 Defecto plantado (revertido): `shipStatsFor` escribe en `TUNING.upgradeBase.bailLps` → fallan "nunca muta TUNING" y "mejoras de cofre grande".
 
@@ -976,3 +976,55 @@ Defecto plantado (revertido): `players[0]` en `src/sim/items/instruments.ts` →
 Gates: tsc OK; purity OK (60 archivos); vitest 60 archivos OK (509 pruebas en la corrida completa); build OK; scene-audit exit 0. Cliente no tocado: sin e2e. `git checkout captures/M2 captures/M6` no aplicable (sin e2e).
 
 No hecho: M11.3 (cosméticos, cliente). Cableado de mejoras a la física. `playerId` en todos los eventos. Achique en la prueba co-op.
+
+
+## M11.2 · cierre: mejoras conectadas a los sistemas
+
+Cada sistema lee `shipStats` (`sim.shipStats()`, `shipStatsFor(installedUpgrades)`) en cada tick. TUNING no se muta. Las
+pruebas en partida están en `tests/unit/upgradesInGame.test.ts` (12 pruebas). Las mejoras se instalan con E en el punto
+de montaje, como lo haría un jugador, salvo las de la gaita y la caja (ver límites).
+
+Cableado:
+- Vela (`sail.ts`, `shipSystem.ts`): `areaFactor` multiplica el área de la vela.
+- Casco (`hull.ts`, `seaThreats.ts`): `thresholdAddMs` suma a los umbrales de choque; `structureDamageFactor` multiplica el daño estructural de choques, rocas y kraken.
+- Timón (`rudder.ts`): `steerRateFactor` multiplica la velocidad de la rueda; `turnRadiusFactor` divide el par (radio ∝ 1/par).
+- Cabrestante (`anchor.ts`): `raiseAnchorS` es el tiempo de subida del ancla.
+- Bomba (`simulation.ts`, `interaction.ts`): interactuable `bilgePump` en la bodega (x = −1,2 m, z = 2,5 m, lado contrario a la caja de tablas). Con la mejora y E junto a ella saca `bailLps` L/s. Sin mejora, base 0 (no hay bomba; el cubo sigue igual).
+- Catalejo: `sim.markedIslandIndices()` devuelve las islas a `markRangeM` (400 → 1200).
+- Farol: `sim.lanternRadiusM()` devuelve 40 m con tormenta. La sim no tiene ciclo día/noche: "de noche" no existe aquí.
+- Farol, tiburones: `sharkAttackFactor` descarta el 30 % de los ataques del director (stream `shark`, solo consume azar con la mejora).
+- Caja mágica (`pickups.ts`, `upgrades.ts`): `plankBoxStock` (null sin mejora = sin límite) repone 1 tabla cada 90 s hasta 6; E saca hasta 6 de la reserva sin perder tablas.
+- Gaita: el esqueleto atraído lleva `lure` (`enemyCommon.ts`); `stepLure` (`skeleton.ts`) lo lleva hacia la fuente 20 s como máximo, y se corta si un jugador entra a 18 m. Los esqueletos con señuelo siguen activos (`spawner.ts`).
+
+Medidas (seed 3, `tests/unit/upgradesInGame.test.ts`, todas en verde):
+- Vela remendada XL: velocidad en través con viento de través de 8 m/s, media de los últimos 10 s de 40: 3,568 → 3,963 m/s, **+11,1 %** (criterio +10–17 %). Fuerza de vela +11,4 %.
+- Timón de bronce: rueda 0,2 s a tope: ángulo ×1,30 (criterio ×1,30). Radio de giro: ~0,87 de la base (criterio PLAN −20 %, **no alcanzado**; la prueba exige 0,75–0,92).
+- Cabrestante engrasado: subida del ancla 4 s → **2 s**.
+- Bomba de achique: 600 L → −12,0 L en 1 s (**12 L/s**); sin mejora, 0.
+- Casco reforzado: con un choque mediano (vn = umbral mediano + 0,9): con +0,8 m/s el agujero pasa a pequeño; daño estructural exactamente **×0,75**.
+- Catalejo: islas a 420–1150 m marcadas solo con el catalejo.
+- Farol de proa: 40 m con tormenta, 0 sin tormenta; tiburones: **70 %** de los ataques (1000 eventos; criterio 70 %).
+- Caja mágica: **1 tabla/90 s**, tope **6**; E saca tablas de la reserva.
+
+Gaita: el movimiento del esqueleto hacia la fuente se prueba con `stepLure` en unidad (cae más de 25 m en 10 s, a 3,4 m/s). El cableado en `stepEnemies` (`else if (!stepLure(...))`) y el filtro de activos no tienen prueba en partida completa.
+
+Eventos con `playerId`: `MeleeHit`, `EnemyHit` y `EnemyKilled` (los golpes de jugador a enemigos, tiburones y kraken) llevan `playerId` como campo obligatorio, así que tsc impide emitirlos sin él. Ya lo llevaban `HolePatched`, `PlayerHit`, `PlayerKo`, `NoiseEmitted` y `UpgradeInstalled`. Los eventos de amenaza del mar (`KrakenWarning`, `TentacleWarn`, `TentacleStrike`, `SharkRam`...) no lo llevan, por criterio del punto 4 del coordinador. `HoleOpened` no lo lleva: el parche no abre agujeros (solo emite `HolePatched`).
+
+Sin mejoras, la sim no cambia:
+- `scripts/sim-run.ts --seeds 1-30 --bot sailor`: las 30 partidas son idénticas a HEAD en todos los campos de juego (solo cambia `wallS`, el tiempo de pared).
+- Hash de estado de la sim (3 semillas, 3 min, sin entradas): idéntico a HEAD al excluir los campos nuevos (`plankBoxStock`, `plankBoxTimerS`, `enemies[].lure`), que cambian la serialización aunque no el comportamiento.
+
+Defectos plantados (revertidos, con `grep DEFECTO` = 0):
+1. `areaFactor: 1` en lugar de `mods.sailAreaFactor` → falla "vela remendada XL: velocidad en través 10–17 %".
+2. Se quita `structureDamageFactor` del casco → falla "casco reforzado ... ×0,75".
+
+Gates: tsc OK; purity OK (60 archivos); vitest 61 archivos, 521 pruebas OK; build OK; scene-audit exit 0. Cliente no tocado: sin e2e, sin `git checkout captures/M2 captures/M6`.
+
+No hecho (límites):
+- Cliente (M11.3): el catalejo no pinta marcas en la brújula, el farol no ilumina, y la bomba no tiene aviso de interacción en HUD. La sim expone `markedIslandIndices()` y `lanternRadiusM()`.
+- Sin día/noche en la sim: el farol solo se activa con tormenta.
+- Caja mágica: arranca vacía al instalarla (la reserva se llena en 90 s por tabla).
+- Radio de giro del timón de bronce ~0,87, no 0,80.
+- Gaita: el señuelo no pasa por `stepEnemies` en partida completa en las pruebas.
+- Posiciones de montaje (`upgradeMount` en (−1,2; −5,0) m) y de la bomba (en la bodega, (−1,2; 2,5) m): elegidas por mí, no vienen del PLAN.
+- `playerId` no se añadió a los eventos de amenaza del mar, por criterio del coordinador.

@@ -79,6 +79,7 @@ export function computeAnchorForce(
   shipVel: AnchorVec,
   dt: number,
   bus?: EventBus<AnchorEvent>,
+  raiseTimeS: number = TUNING.anchor.raiseTimeS,
 ): AnchorVec {
   const t = TUNING.anchor;
   state.timerS += dt;
@@ -93,7 +94,7 @@ export function computeAnchorForce(
     state.jolted = false;
     const dropped: Omit<AnchorDroppedEvent, 'seq'> = { type: 'AnchorDropped', x: shipPos.x, z: shipPos.z };
     bus?.emit(dropped);
-  } else if (state.phase === 'raising' && state.timerS >= t.raiseTimeS - TIME_EPS_S) {
+  } else if (state.phase === 'raising' && state.timerS >= raiseTimeS - TIME_EPS_S) {
     state.phase = 'up';
     state.timerS = 0;
     state.anchored = false;

@@ -24,10 +24,10 @@ export function createRudderState(): RudderState {
  * posición, sin centrado automático). El ángulo queda limitado a ±maxAngle.
  * Entradas no finitas cuentan como 0.
  */
-export function stepRudder(state: RudderState, steerDelta: number, dt: number): RudderState {
+export function stepRudder(state: RudderState, steerDelta: number, dt: number, rateFactor = 1): RudderState {
   const cmd = Number.isFinite(steerDelta) ? clamp(steerDelta, -1, 1) : 0;
   const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
-  const next = state.angleRad + cmd * WHEEL_RATE_RAD_PER_S * step;
+  const next = state.angleRad + cmd * WHEEL_RATE_RAD_PER_S * rateFactor * step;
   return { angleRad: clamp(next, -MAX_ANGLE_RAD, MAX_ANGLE_RAD) };
 }
 
@@ -35,11 +35,11 @@ export function stepRudder(state: RudderState, steerDelta: number, dt: number): 
  * Par de guiñada (N·m) producido por el timón: T = gain · v_long² · sin(ángulo).
  * Con |v_long| < minSpeedMs el par es 0 (sin velocidad no gira). Simétrico en el ángulo.
  */
-export function computeRudderTorque(input: { readonly rudderAngle: number; readonly longSpeed: number }): number {
+export function computeRudderTorque(input: { readonly rudderAngle: number; readonly longSpeed: number; readonly gainFactor?: number }): number {
   const { rudderAngle, longSpeed } = input;
   if (!(Math.abs(longSpeed) >= TUNING.rudder.minSpeedMs)) return 0;
   const angle = clamp(Number.isFinite(rudderAngle) ? rudderAngle : 0, -MAX_ANGLE_RAD, MAX_ANGLE_RAD);
-  return TUNING.rudder.torqueGainNmPerM2S2 * longSpeed * longSpeed * Math.sin(angle);
+  return TUNING.rudder.torqueGainNmPerM2S2 * (input.gainFactor ?? 1) * longSpeed * longSpeed * Math.sin(angle);
 }
 
 /** Límite del ángulo del timón (rad, ±). */

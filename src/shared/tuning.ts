@@ -546,15 +546,15 @@ export const TUNING = {
    */
   /** Mejoras (M11.2): valores base del barco sobre los que se apilan los modificadores. Solo lectura en la sim. */
   upgradeBase: {
-    /** Bomba de achique sin mejora (L/s). */
-    bailLps: 6,
+    /** Bomba de achique sin mejora: no hay bomba (0 L/s); solo el cubo achica. */
+    bailLps: 0,
     /** Subida del ancla sin mejora (s). */
     raiseAnchorS: 4,
     /** Distancia de marca de islas en la brújula sin catalejo (m). */
     markRangeM: 400,
     /** Luz de proa sin farol (m). */
     lightRangeM: 0,
-    /** Tablas de la caja: sin caja mágica no hay reposición (null). Con caja: s por tabla. */
+    /** Caja mágica: s por tabla que repone (null = sin caja mágica, la caja da tablas sin límite). */
     plankEveryS: null as number | null,
     /** Máximo de tablas en la caja sin caja mágica. */
     maxInBox: 0,

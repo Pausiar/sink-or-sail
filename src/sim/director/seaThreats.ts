@@ -5,6 +5,7 @@
 import type { CombatEvent, WithoutSeq } from '../core/events';
 import type { HullEventInput } from '../ship/hull';
 import type { GameState, HullState, PlayerState } from '../core/state';
+import type { PlayerId } from '../../shared/types';
 import type { Rng } from '../core/rng';
 import type { DirectorEvent } from './director';
 import { damageShark, spawnShark, startAttack, stepShark, type SharkIsland, type SharkWorld } from '../enemies/shark';
@@ -15,6 +16,7 @@ import { TUNING } from '../../shared/tuning';
 import { shipToWorld } from '../player/boarding';
 import { hullHalfWidthAt, SHIP_SHAPE } from '../ship/shipShape';
 import type { Vec3 } from '../physics/buoyancy';
+import type { ShipStats } from '../items/upgrades';
 
 const SH = TUNING.shark;
 const KR = TUNING.kraken;
@@ -35,6 +37,8 @@ export interface ThreatDeps {
   readonly emitHull: (e: HullEventInput) => void;
   /** Mordisco a un nadador (jugador en el agua). */
   readonly bite: (p: PlayerState, dmg: number) => void;
+  /** Modificadores del barco de las mejoras (M11.2), leídos en cada evento. */
+  readonly mods: () => ShipStats;
 }
 
 /** Ranura bajo flotación libre más cercana al punto local (empates: id menor). */
@@ -60,7 +64,8 @@ function nearestUnderwaterFreeSlot(holes: readonly { readonly slotId: number }[]
  * Abre un agujero bajo flotación cerca de `local` y resta `dmg` de estructura (el doble si no hay ranura libre,
  * como en §2.4). Emite HoleOpened y StructureChanged por el bus del casco.
  */
-function strikeHull(hull: HullState, local: Vec3, size: 'small' | 'large', dmg: number, deps: ThreatDeps): void {
+function strikeHull(hull: HullState, local: Vec3, size: 'small' | 'large', dmg0: number, deps: ThreatDeps): void {
+  const dmg = dmg0 * deps.mods().structureDamageFactor;
   const slot = nearestUnderwaterFreeSlot(hull.holes, local);
   let delta: number;
   if (slot) {
@@ -80,6 +85,9 @@ export function applyDirectorEvents(state: GameState, events: readonly DirectorE
   for (const e of events) {
     if (e.type === 'SharkAttack') {
       if (!state.ship) continue;
+      // Farol de proa (M11.2): los tiburones atacan menos a menudo (factor 0,7 = se queda el 70 % de los ataques).
+      const attackFactor = deps.mods().sharkAttackFactor;
+      if (attackFactor < 1 && deps.sharkRng.next() >= attackFactor) continue;
       const ship = { x: state.ship.pos.x, z: state.ship.pos.z };
       const world: SharkWorld = { ship, islands: deps.islands, swimmers: [] };
       if (state.sharks.length < SH.maxActive) {
@@ -180,20 +188,27 @@ export function tentacleTargets(state: GameState): { id: number; center: Vec3; r
  * Golpe a un tiburón o a un tentáculo. Devuelve true si el id era de una amenaza (la sim no lo trata como objeto).
  * Emite EnemyHit (y EnemyKilled si muere) con enemyKind 'shark' o 'kraken'.
  */
-export function damageThreat(state: GameState, id: number, dmg: number, point: Vec3, deps: ThreatDeps): boolean {
+export function damageThreat(
+  state: GameState,
+  id: number,
+  dmg: number,
+  point: Vec3,
+  deps: ThreatDeps,
+  playerId: PlayerId,
+): boolean {
   const sh = state.sharks.find((s) => s.id === id);
   if (sh) {
     const dead = damageShark(sh, dmg);
-    deps.emitCombat({ type: 'EnemyHit', enemyId: sh.id, enemyKind: 'shark', damage: dmg, dead, stunned: false, point: { ...point } });
-    if (dead) deps.emitCombat({ type: 'EnemyKilled', enemyId: sh.id, enemyKind: 'shark' });
+    deps.emitCombat({ type: 'EnemyHit', enemyId: sh.id, enemyKind: 'shark', playerId, damage: dmg, dead, stunned: false, point: { ...point } });
+    if (dead) deps.emitCombat({ type: 'EnemyKilled', enemyId: sh.id, enemyKind: 'shark', playerId });
     return true;
   }
   const k = state.kraken;
   if (k && k.tentacles.some((t) => t.id === id)) {
     const r = hitTentacle(k, id, dmg);
     if (!r.hit) return true;
-    deps.emitCombat({ type: 'EnemyHit', enemyId: id, enemyKind: 'kraken', damage: dmg, dead: r.dead, stunned: false, point: { ...point } });
-    if (r.dead) deps.emitCombat({ type: 'EnemyKilled', enemyId: id, enemyKind: 'kraken' });
+    deps.emitCombat({ type: 'EnemyHit', enemyId: id, enemyKind: 'kraken', playerId, damage: dmg, dead: r.dead, stunned: false, point: { ...point } });
+    if (r.dead) deps.emitCombat({ type: 'EnemyKilled', enemyId: id, enemyKind: 'kraken', playerId });
     return true;
   }
   return false;

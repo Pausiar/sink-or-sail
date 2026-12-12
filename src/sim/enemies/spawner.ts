@@ -41,7 +41,8 @@ export function awakeEnemies(enemies: readonly Enemy[], players: readonly V2[]):
     if (e.phase === 'dead' && e.recomposeS === null) continue;
     let d = Infinity;
     for (const p of players) d = Math.min(d, dist2D(e.pos, p));
-    if (d <= E.dormantM) scored.push({ e, d });
+    // Un esqueleto atraído por la gaita (M11.2) sigue activo aunque no haya jugador cerca.
+    if (d <= E.dormantM || e.lure !== null) scored.push({ e, d });
   }
   scored.sort((a, b) => a.d - b.d || a.e.id - b.e.id);
   return scored.slice(0, E.maxActive).map((s) => s.e);

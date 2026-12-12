@@ -219,6 +219,10 @@ export interface GameState {
   chests: ChestState[];
   /** Mejoras instaladas en el barco (M11.2), en orden de instalación; sin repetidas. */
   installedUpgrades: ItemDefId[];
+  /** Caja de tablas mágica (M11.2): tablas guardadas, o null sin la mejora (la caja da sin límite). */
+  plankBoxStock: number | null;
+  /** Tiempo (s) hasta la siguiente tabla que repone la caja mágica (M11.2). */
+  plankBoxTimerS: number;
   /** Saco de práctica en la cubierta (M8.3), o null si no hay. */
   dummy: DummyState | null;
   /** Enemigos de isla de todas las islas (M9): vivos, dormidos o muertos (ver spawner.ts). */
@@ -271,6 +275,8 @@ export function createInitialState(seed: number): GameState {
     worldObjects: [],
     chests: [],
     installedUpgrades: [],
+    plankBoxStock: null,
+    plankBoxTimerS: 0,
     dummy: null,
     enemies: [],
     sharks: [],

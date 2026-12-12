@@ -23,6 +23,8 @@ export interface SailInput {
   readonly hoist: number;
   /** Ángulo de la botavara (rad). Reservado: la escota es automática (§2.3) y no cambia la fuerza en M3.2. */
   readonly boomAngle?: number;
+  /** Multiplicador del área de la vela (mejoras, M11.2). Sin valor = 1. */
+  readonly areaFactor?: number;
 }
 
 /** Resultado de la fuerza de vela. */
@@ -141,7 +143,8 @@ export function computeSailForce(input: SailInput): SailOutput {
   const shipSpeed = Math.hypot(input.shipVel.x, input.shipVel.z);
   const cap = 1 - smoothstep(TUNING.sail.capStartFraction * TUNING.sail.maxSpeedMs, TUNING.sail.maxSpeedMs, shipSpeed);
 
-  const drive = 0.5 * TUNING.sail.airDensityKgM3 * TUNING.sail.areaM2 * hoist * awsMs * awsMs * cdrive * cap;
+  const area = TUNING.sail.areaM2 * (input.areaFactor ?? 1);
+  const drive = 0.5 * TUNING.sail.airDensityKgM3 * area * hoist * awsMs * awsMs * cdrive * cap;
   // Escora: el viento empuja la vela a sotavento (opuesto al lado de donde viene el viento aparente).
   const heel = -Math.sign(sideComp) * TUNING.sail.lateralFraction * drive;
 

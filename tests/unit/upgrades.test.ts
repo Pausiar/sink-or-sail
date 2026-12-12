@@ -56,8 +56,10 @@ describe('mejoras (M11.2)', () => {
     shipStatsFor(all);
     stepInstall({ inventory: { slots: [{ defId: 'bilgePump', liters: 0 }], selected: 0 }, station: null, useWork: null } as unknown as PlayerState, { ...emptyInputFrame(), interact: false }, [], true);
     expect(JSON.stringify(TUNING.upgradeBase)).toBe(TUNING_AT_LOAD);
-    expect(TUNING.upgradeBase.bailLps).toBe(6);
-    expect(shipStatsFor([]).bailLps).toBe(6);
+    // Sin mejora no hay bomba (0 L/s); con la mejora, 12 L/s.
+    expect(TUNING.upgradeBase.bailLps).toBe(0);
+    expect(shipStatsFor([]).bailLps).toBe(0);
+    expect(shipStatsFor(['bilgePump']).bailLps).toBe(12);
   });
   it('instalar: E sostenido 2 s sobre el punto de montaje; no se repite', () => {
     const inv = { slots: [{ defId: 'bilgePump', liters: 0 }], selected: 0 };

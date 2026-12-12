@@ -13,11 +13,19 @@ const H = TUNING.hull;
 /** Evento de daño antes de que la cola le asigne `seq`. */
 export type HullEventInput = WithoutSeq<HullEvent>;
 
-/** Tamaños de agujero que abre un choque con velocidad normal `vnMs` (m/s). Vacío = solo rozamiento. */
-export function impactHoleSizes(vnMs: number): HoleSize[] {
-  if (vnMs >= H.largeMinMs) return ['large', 'small'];
-  if (vnMs >= H.mediumMinMs) return ['medium'];
-  if (vnMs >= H.smallMinMs) return ['small'];
+/** Modificadores del casco de las mejoras (M11.2): suma a los umbrales y factor del daño estructural. */
+export interface HullMods {
+  readonly thresholdAddMs: number;
+  readonly structureDamageFactor: number;
+}
+
+const NO_HULL_MODS: HullMods = { thresholdAddMs: 0, structureDamageFactor: 1 };
+
+/** Tamaños de agujero que abre un choque con velocidad normal `vnMs` (m/s). Vacío = solo rozamiento. `addMs` sube los umbrales. */
+export function impactHoleSizes(vnMs: number, addMs = 0): HoleSize[] {
+  if (vnMs >= H.largeMinMs + addMs) return ['large', 'small'];
+  if (vnMs >= H.mediumMinMs + addMs) return ['medium'];
+  if (vnMs >= H.smallMinMs + addMs) return ['small'];
   return [];
 }
 
@@ -57,13 +65,14 @@ export function applyShipContacts(
   contacts: readonly ShipContactData[],
   ship: ShipPose,
   timeS: number,
+  mods: HullMods = NO_HULL_MODS,
 ): HullEventInput[] {
   const out: HullEventInput[] = [];
   // Quita los enfriamientos vencidos para que la lista no crezca sin límite.
   hull.cooldowns = hull.cooldowns.filter((c) => c.untilS > timeS);
   for (const c of contacts) {
     const vnMs = Math.max(0, -c.relVelNormal);
-    const sizes = impactHoleSizes(vnMs);
+    const sizes = impactHoleSizes(vnMs, mods.thresholdAddMs);
     if (sizes.length === 0) continue;
     if (hull.cooldowns.some((k) => k.objectHandle === c.objectHandle)) continue;
     hull.cooldowns.push({ objectHandle: c.objectHandle, untilS: timeS + H.contactCooldownS });
@@ -84,7 +93,7 @@ export function applyShipContacts(
       }
     }
     const before = hull.structure;
-    hull.structure = Math.max(0, hull.structure + delta);
+    hull.structure = Math.max(0, hull.structure + delta * mods.structureDamageFactor);
     out.push({ type: 'StructureChanged', structure: hull.structure, delta: hull.structure - before });
   }
   return out;

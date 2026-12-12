@@ -61,3 +61,28 @@ export function stepSkeleton(e: Enemy, ctx: EnemyCtx): SkeletonStep {
   if (d > K.reachM) moveToward(e, ctx, player, K.speedMs, ctx.canTeleport);
   return { strike: false, recomposed: false };
 }
+
+/**
+ * Señuelo de la gaita (M11.2, PLAN §2.8): el esqueleto atraído camina hacia la fuente del ruido. Un jugador a
+ * `aggroM` o menos lo corta y vuelve la IA normal. Devuelve true si el paso lo ha gastado en el señuelo.
+ */
+export function stepLure(e: Enemy, ctx: EnemyCtx): boolean {
+  const l = e.lure;
+  if (l === null) return false;
+  l.leftS -= ctx.dt;
+  if (ctx.player !== null && dist2D(e.pos, ctx.player) <= K.aggroM) {
+    e.lure = null;
+    return false;
+  }
+  if (l.leftS <= 0 || dist2D(e.pos, l) < LURE_ARRIVE_M) {
+    e.lure = null;
+    setPhase(e, 'idle');
+    return true;
+  }
+  setPhase(e, 'aggro');
+  moveToward(e, ctx, l, K.speedMs, ctx.canTeleport);
+  return true;
+}
+
+/** Distancia (m) a la que el señuelo se da por cumplido. */
+const LURE_ARRIVE_M = 1.5;

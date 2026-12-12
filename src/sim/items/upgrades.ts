@@ -7,6 +7,7 @@
 import { TUNING } from '../../shared/tuning';
 import { TICK_HZ } from '../core/clock';
 import type { PlayerState } from '../core/state';
+import type { Vec3 } from '../physics/buoyancy';
 import { ITEM_DEFS, type ItemDefId } from './itemDefs';
 import { handItem, takeHand } from '../player/inventory';
 import type { PlayerInputFrame } from '../players/inputFrame';
@@ -91,4 +92,70 @@ export function stepInstall(p: PlayerState, f: PlayerInputFrame, installed: Item
   }
   p.useWork = { kind: 'install', slotId: -1, method: 'none', ticks, needTicks };
   return null;
+}
+
+/**
+ * Bomba de achique (M11.2): con la mejora instalada y E sostenido junto a la bomba en la bodega, saca `bailLps` L/s
+ * del agua de la bodega. `atPump`: el jugador está en el radio de la bomba. Devuelve los litros sacados este paso.
+ */
+export function stepBilgePump(
+  p: PlayerState,
+  f: PlayerInputFrame,
+  floodL: number,
+  installed: readonly ItemDefId[],
+  bailLps: number,
+  atPump: boolean,
+  dt: number,
+): number {
+  if (!installed.includes('bilgePump') || !f.interact || p.station !== null || !atPump || !(floodL > 0)) return 0;
+  return Math.min(floodL, bailLps * dt);
+}
+
+/** Estado de la caja de tablas: `null` = sin caja mágica (tablas sin límite); número = tablas en la caja. */
+export interface PlankBoxState {
+  plankBoxStock: number | null;
+  plankBoxTimerS: number;
+}
+
+/**
+ * Caja mágica (M11.2): con la mejora, la caja guarda tablas: repone una cada `plankEveryS` hasta `maxInBox`.
+ * Sin la mejora no se toca nada. La primera vez que se instala empieza vacía.
+ */
+export function stepMagicBox(box: PlankBoxState, mods: ShipStats, dt: number): void {
+  if (mods.plankEveryS === null) return;
+  if (box.plankBoxStock === null) box.plankBoxStock = 0;
+  if (box.plankBoxStock >= mods.maxInBox) {
+    box.plankBoxTimerS = 0;
+    return;
+  }
+  box.plankBoxTimerS += dt;
+  if (box.plankBoxTimerS >= mods.plankEveryS) {
+    box.plankBoxTimerS -= mods.plankEveryS;
+    box.plankBoxStock += 1;
+  }
+}
+
+/** Saca hasta `n` tablas de la caja. Sin caja mágica (null) da `n` sin límite. Devuelve las que salen. */
+export function takePlankBox(box: PlankBoxState, n: number): number {
+  if (box.plankBoxStock === null) return n;
+  const taken = Math.max(0, Math.min(n, box.plankBoxStock));
+  box.plankBoxStock -= taken;
+  return taken;
+}
+
+/** Índices de las islas que el catalejo marca en la brújula: a `markRangeM` o menos del barco (M11.2). */
+export function markedIslands(islands: readonly { readonly x: number; readonly z: number }[], shipPos: Vec3, mods: ShipStats): number[] {
+  const out: number[] = [];
+  islands.forEach((isl, i) => {
+    if (Math.hypot(isl.x - shipPos.x, isl.z - shipPos.z) <= mods.markRangeM) out.push(i);
+  });
+  return out;
+}
+
+/**
+ * Radio de luz del farol de proa (M11.2): ilumina `lightRangeM` con tormenta. La sim no tiene ciclo de día, así que
+ * "de noche" no existe aquí: solo la tormenta cuenta. Sin farol vale 0.
+ */
+export function litRadiusM(mods: ShipStats, storm: boolean): number {
+  return storm ? mods.lightRangeM : 0;
 }

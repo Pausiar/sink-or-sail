@@ -9,6 +9,7 @@ import { type GameState, type PlayerState, createInitialState, hashState } from 
 import type { ShipContactEvent } from './core/events';
 import { applyShipContacts } from './ship/hull';
 import { floodMassKg, stepFlooding } from './ship/flooding';
+import { floorLevelAt } from './items/pickups';
 import { aimedHole, stepRepair } from './ship/repair';
 import { evaluateRules } from './director/rules';
 import { Weather } from './world/weather';
@@ -23,7 +24,7 @@ import { ShipSystem, type ShipControlsState } from './ship/shipSystem';
 import { PlayerSystem, localGravity, type PlacePose, type SeaContext } from './player/playerSystem';
 import { DECK_INTERACTABLES, stepStations } from './player/interaction';
 import { stepInstrument, applyNoise, listenPlayers } from './items/instruments';
-import { shipStatsFor, stepInstall } from './items/upgrades';
+import { litRadiusM, markedIslands, shipStatsFor, stepBilgePump, stepInstall, stepMagicBox, takePlankBox, baseShipStats, type ShipStats } from './items/upgrades';
 import {
   createIslandLoot,
   restingWorldItem,
@@ -53,7 +54,7 @@ import { hitEnemy, makeEnemy, type Enemy, type EnemyCtx } from './enemies/enemyC
 import { Director } from './director/director';
 import { applyDirectorEvents, damageThreat, sharkTargets, stepThreats, tentacleTargets, type ThreatDeps } from './director/seaThreats';
 import { stepSnake } from './enemies/snake';
-import { stepSkeleton } from './enemies/skeleton';
+import { stepLure, stepSkeleton } from './enemies/skeleton';
 import { hurtPlayer, stepHealth } from './player/health';
 import { handItem } from './player/inventory';
 import { ITEM_DEFS } from './items/itemDefs';
@@ -182,6 +183,7 @@ export class Simulation {
       emitCombat: (e) => this.combatBus.emit(e),
       emitHull: (e) => this.hullBus.emit(e),
       bite: (p, dmg) => this.hurt(p, 'shark', dmg),
+      mods: () => this.shipStats(),
     };
     // Enemigos (M9.4): uno por spawn de cada isla, dormidos hasta que un jugador se acerca. Rejillas de navegación por isla.
     this.navGrids = this.islandFields.map((f) => buildNavGrid(f));
@@ -326,6 +328,7 @@ export class Simulation {
         // A pie en una isla o en el mar: coger, soltar y lanzar objetos del mundo (M7.4).
         worldObjects: this.state.worldObjects,
         chests: this.state.chests,
+        takePlanks: (n) => takePlankBox(this.state, n),
       });
     }
     // Cofres y consumibles a pie (M7.3): E abre un cofre y el clic derecho usa banana, ron o kit. El contenido de un
@@ -347,7 +350,17 @@ export class Simulation {
       const atMount = mount !== undefined && p.frame === 'deck' && Math.hypot(p.localPos.x - mount.pos.x, p.localPos.z - mount.pos.z) <= mount.radiusM;
       const installedId = stepInstall(p, f, this.state.installedUpgrades, atMount);
       if (installedId) this.combatBus.emit({ type: 'UpgradeInstalled', playerId: p.id, upgrade: installedId });
+      // Bomba de achique (M11.2): con la mejora y E junto a la bomba en la bodega, saca agua de la bodega.
+      const pump = DECK_INTERACTABLES.find((it) => it.id === 'bilgePump');
+      const atPump =
+        pump !== undefined &&
+        p.frame === 'deck' &&
+        floorLevelAt(p.localPos.y) === SHIP_SHAPE.hold.floorY &&
+        Math.hypot(p.localPos.x - pump.pos.x, p.localPos.z - pump.pos.z) <= pump.radiusM;
+      hull.floodL -= stepBilgePump(p, f, hull.floodL, this.state.installedUpgrades, this.shipStats().bailLps, atPump, DT);
     }
+    // Caja mágica (M11.2): repone tablas con el tiempo de la sim (sin mejora no hace nada).
+    stepMagicBox(this.state, this.shipStats(), DT);
     const windX = Math.cos(this.state.windDir) * TUNING.loot.driftMs;
     const windZ = Math.sin(this.state.windDir) * TUNING.loot.driftMs;
     stepWorldObjects(this.state.worldObjects, TUNING.gravityY, (x, z) => this.surfaceAt(x, z), { x: windX, y: 0, z: windZ });
@@ -364,7 +377,7 @@ export class Simulation {
       // Sin modo de depuración, las entradas directas no llegan al barco: solo mandan los puestos.
       const direct = this.debugDirectControl ? [...inputs.values()] : [];
       const frames = [...direct, ...orders.map((o) => ({ ...emptyInputFrame(), ...o }))];
-      const forces = this.shipSystem.step(DT, frames, this.ship.pose());
+      const forces = this.shipSystem.step(DT, frames, this.ship.pose(), this.shipStats());
       this.ship.applyControlForces(forces);
     }
     // Movimiento previo al paso: la velocidad de impacto de los contactos sale de aquí (PLAN.md M5.3).
@@ -377,7 +390,7 @@ export class Simulation {
       }
       this.state.ship = this.ship.pose();
       // Daño por choque (M6.1): agujeros y estructura, con la pose ya integrada en este tick.
-      for (const e of applyShipContacts(this.state.hull, contacts, this.state.ship, this.state.timeS)) {
+      for (const e of applyShipContacts(this.state.hull, contacts, this.state.ship, this.state.timeS, this.shipStats())) {
         this.hullBus.emit(e);
       }
     }
@@ -483,7 +496,7 @@ export class Simulation {
       };
       if (e.kind === 'serpent') {
         if (stepSnake(e, ctx).bite && near) this.hurt(near, 'serpent', TUNING.enemies.serpent.biteDmg);
-      } else {
+      } else if (!stepLure(e, ctx)) {
         const r = stepSkeleton(e, ctx);
         if (r.strike && near) this.hurt(near, 'skeleton', TUNING.enemies.skeleton.hitDmg);
       }
@@ -592,18 +605,19 @@ export class Simulation {
         type: 'EnemyHit',
         enemyId: en.id,
         enemyKind: en.kind,
+        playerId: p.id,
         damage,
         dead,
         stunned,
         point: { ...h.point },
       });
       if (dead) {
-        this.combatBus.emit({ type: 'EnemyKilled', enemyId: en.id, enemyKind: en.kind });
+        this.combatBus.emit({ type: 'EnemyKilled', enemyId: en.id, enemyKind: en.kind, playerId: p.id });
         if (en.kind === 'skeleton') {
           spawnBones(this.state.debris, this.enemyRng, en.pos, 'world', () => this.entityIds.create(), TUNING.enemies.skeleton.bones);
         }
       }
-    } else if (damageThreat(this.state, h.targetId, weapon.damage, h.point, this.threatDeps)) {
+    } else if (damageThreat(this.state, h.targetId, weapon.damage, h.point, this.threatDeps, p.id)) {
       // Tiburón o tentáculo (M10.2–M10.3): el daño y la muerte los emite damageThreat.
       targetKind = 'enemy';
     } else {
@@ -628,6 +642,7 @@ export class Simulation {
       type: 'MeleeHit',
       targetKind,
       targetId: h.targetId,
+      playerId: p.id,
       weaponId: weapon.id,
       damage,
       dead,
@@ -663,8 +678,19 @@ export class Simulation {
 
   /** Tormenta activa en timeS según el calendario (M10.1), o null. Solo lectura: el cliente la usa para lluvia y rayos. */
   /** Estadísticas del barco con las mejoras instaladas (M11.2): base ⊕ upgrades, sin tocar TUNING. */
-  shipStats() {
-    return shipStatsFor(this.state.installedUpgrades);
+  shipStats(): ShipStats {
+    return this.state.installedUpgrades.length === 0 ? baseShipStats() : shipStatsFor(this.state.installedUpgrades);
+  }
+
+  /** Islas que el catalejo marca en la brújula (índices en `worldSpec.islands`), con las mejoras instaladas (M11.2). */
+  markedIslandIndices(): number[] {
+    if (!this.state.ship) return [];
+    return markedIslands(this.islandFields, this.state.ship.pos, this.shipStats());
+  }
+
+  /** Radio (m) que ilumina el farol de proa ahora mismo (0 sin farol o sin tormenta). M11.2. */
+  lanternRadiusM(): number {
+    return litRadiusM(this.shipStats(), this.stormCalendar.stormAt(this.state.timeS) !== null);
   }
 
   stormAt(timeS: number): { startS: number; durationS: number; windSpeed: number; waveScale: number } | null {

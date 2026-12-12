@@ -107,13 +107,18 @@ export function stepWorldItems(items: WorldItemState[], gravity: Vec3): void {
  * Caja de tablas (E en la bodega, M6.3): da `plankBoxBatch` tablas, con tope. Solo con los pies bajo la cubierta.
  * Devuelve las tablas que entraron (0 si está lleno o el jugador está en cubierta).
  */
-function useChest(p: PlayerState): number {
+function useChest(p: PlayerState, takeFromBox: (n: number) => number): number {
   if (floorLevelAt(p.localPos.y) !== HOLD_FLOOR) return 0;
-  return addPlanks(p.inventory, I.plankBoxBatch);
+  // Solo se saca lo que cabe en el inventario: con la caja mágica (M11.2) las tablas no se pierden.
+  const room = Math.max(0, I.plankMax - p.inventory.planks);
+  const want = Math.min(I.plankBoxBatch, room);
+  return addPlanks(p.inventory, takeFromBox(want));
 }
 
 /** Opciones de `stepPlayerItems`: el agua que sale con un cubo lleno, y si el jugador apunta a un agujero. */
 export interface PlayerItemOptions {
+  /** Saca hasta n tablas de la caja (M11.2): sin caja mágica da n. Por defecto, sin límite. */
+  readonly takePlanks?: (n: number) => number;
   /** Vierte `liters` (L) al soltar o lanzar un cubo lleno: en la bodega vuelven al agua (M6.4). */
   readonly spill: (liters: number, level: 'deck' | 'hold') => void;
   /** true si el rayo apunta a un agujero: E es del parche (repair.ts) y no coge objetos. */
@@ -172,7 +177,7 @@ export function stepPlayerItems(
 
   const target = pickInteractable(p.localPos, p.yaw, p.pitch);
   if (target) {
-    if (target.type === 'plankChest') useChest(p);
+    if (target.type === 'plankChest') useChest(p, opts.takePlanks ?? ((n) => n));
     return;
   }
   const { eye, dir } = lookRay(p);

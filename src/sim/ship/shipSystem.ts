@@ -11,6 +11,7 @@ import { rotateByQuat, type Quat, type Vec3 } from '../physics/buoyancy';
 import { Weather, type WindState } from '../world/weather';
 import { computeSailForce, type SailOutput } from './sail';
 import { computeRudderTorque, createRudderState, stepRudder, type RudderState } from './rudder';
+import { baseShipStats, type ShipStats } from '../items/upgrades';
 import {
   anchorToggle,
   computeAnchorForce,
@@ -123,7 +124,7 @@ export class ShipSystem {
    * Controles del tick. `frames` son las entradas de los jugadores; de momento cualquiera maneja el barco:
    * la vela y el timón suman sus deltas (acotados a ±1) y el ancla alterna si alguno la pulsa.
    */
-  step(dt: number, frames: Iterable<PlayerInputFrame>, ship: ShipKinematics): ShipControlForces {
+  step(dt: number, frames: Iterable<PlayerInputFrame>, ship: ShipKinematics, mods: ShipStats = baseShipStats()): ShipControlForces {
     let sailSum = 0;
     let steerSum = 0;
     let toggle = false;
@@ -133,7 +134,7 @@ export class ShipSystem {
       toggle = toggle || f.anchorToggle;
     }
     this.hoistSteps = clamp(this.hoistSteps + Math.round(clamp(sailSum, -1, 1)), 0, this.maxHoistSteps);
-    this.rudder = stepRudder(this.rudder, clamp(steerSum, -1, 1), dt);
+    this.rudder = stepRudder(this.rudder, clamp(steerSum, -1, 1), dt, mods.steerRateFactor);
     if (toggle) anchorToggle(this.anchor);
 
     const q = ship.quat;
@@ -141,7 +142,12 @@ export class ShipSystem {
     const fwd = horizontalUnit(rotateByQuat(q, FORWARD_LOCAL), FORWARD_LOCAL);
     // Velocidad a lo largo de la proa: el par de guiñada depende de su cuadrado (ver rudder.ts).
     const longSpeed = v.x * fwd.x + v.z * fwd.z;
-    const yawTorque = computeRudderTorque({ rudderAngle: this.rudder.angleRad, longSpeed });
+    // Timón de bronce (M11.2): un par mayor da un radio de giro menor (radio ∝ 1/par).
+    const yawTorque = computeRudderTorque({
+      rudderAngle: this.rudder.angleRad,
+      longSpeed,
+      gainFactor: 1 / mods.turnRadiusFactor,
+    });
 
     const w = this.wind;
     const sail = computeSailForce({
@@ -150,6 +156,7 @@ export class ShipSystem {
       shipPos: ship.pos,
       headingQuat: q,
       hoist: this.hoist,
+      areaFactor: mods.sailAreaFactor,
     });
     this.lastSail = {
       awaRad: sail.diag.awaRad,
@@ -162,6 +169,7 @@ export class ShipSystem {
       { x: v.x, z: v.z },
       dt,
       this.bus,
+      mods.raiseAnchorS,
     );
     return { sail, torque: rotateByQuat(q, { x: 0, y: yawTorque, z: 0 }), anchor };
   }

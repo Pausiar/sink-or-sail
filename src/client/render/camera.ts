@@ -194,12 +194,13 @@ export function firstPersonPose(
   ship: { readonly position: Vector3; readonly quaternion: Quaternion },
   view: PlayerView,
   out: ViewPose,
+  rollFactor: number = TUNING.camera.rollFactor,
 ): void {
   const eyeY = view.feet.y + TUNING.player.eyeHeightM + headBobOffsetM(view.walkedM);
   out.position.set(view.feet.x, eyeY, view.feet.z).applyQuaternion(ship.quaternion).add(ship.position);
   // Euler 'YXZ' del barco: x = cabeceo, y = rumbo, z = balanceo alrededor de su eje longitudinal (proa = +z).
   const e = new Euler().setFromQuaternion(ship.quaternion, 'YXZ');
-  const rolledShip = new Quaternion().setFromEuler(new Euler(e.x, e.y, e.z * TUNING.camera.rollFactor, 'YXZ'));
+  const rolledShip = new Quaternion().setFromEuler(new Euler(e.x, e.y, e.z * rollFactor, 'YXZ'));
   // Vista local: la cámara de three mira a -Z, así que el yaw 0 necesita π para mirar a proa (+z).
   const viewQ = new Quaternion().setFromEuler(new Euler(view.pitch, view.yaw + Math.PI, 0, 'YXZ'));
   out.quaternion.copy(rolledShip).multiply(viewQ);
@@ -214,6 +215,12 @@ export const SHAKE_MAX_RAD = { pitch: 0.03, yaw: 0.03, roll: 0.05 } as const;
  */
 export class TraumaShake {
   private trauma = 0;
+  /** Intensidad de la sacudida (0 a 1, ajuste de M13.3). 0 la apaga; el trauma sigue contando. */
+  private strength = 1;
+
+  setStrength(fraction: number): void {
+    this.strength = Math.min(1, Math.max(0, fraction));
+  }
 
   /** Suma trauma (0..1, acotado). */
   add(amount: number): void {
@@ -231,7 +238,7 @@ export class TraumaShake {
 
   /** Ángulos de la sacudida (rad) en el reloj de render `timeS`. */
   offsets(timeS: number): { pitch: number; yaw: number; roll: number } {
-    const k = this.trauma * this.trauma;
+    const k = this.trauma * this.trauma * this.strength;
     return {
       pitch: k * SHAKE_MAX_RAD.pitch * Math.sin(timeS * 47.1),
       yaw: k * SHAKE_MAX_RAD.yaw * Math.sin(timeS * 39.3 + 1.7),

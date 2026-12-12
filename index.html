@@ -8,6 +8,36 @@
     <style>
       html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }
       #game { display: block; width: 100vw; height: 100vh; }
+      /* Menú, pausa y ajustes (M13.1 y M13.3). Escala desde --u = min(vw, vh) / 100 (lo fija main.ts). */
+      :root { --u: 8px; }
+      [hidden] { display: none !important; }
+      /* En el título solo se ve el mar (y el propio menú): se ocultan los HUD de partida. */
+      body[data-phase="menu"] > :not(canvas):not(.sos-ui) { display: none !important; }
+      .sos-menu, .sos-pause, .sos-panel { position: fixed; inset: 0; color: #f6efe0; font-family: Georgia, 'Times New Roman', serif; }
+      .sos-menu { z-index: 100; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-left: 8vw; box-sizing: border-box; background: linear-gradient(90deg, rgba(10, 14, 24, 0.6), rgba(10, 14, 24, 0) 60%); }
+      .sos-title { margin: 0 0 calc(var(--u) * 4); font-size: calc(var(--u) * 7); font-weight: 700; text-shadow: 0 calc(var(--u) * 0.3) calc(var(--u) * 1) rgba(0, 0, 0, 0.6); }
+      .sos-list { display: flex; flex-direction: column; gap: calc(var(--u) * 1.4); align-items: stretch; width: calc(var(--u) * 30); }
+      .sos-button, .sos-seed input, .sos-row select { font: inherit; font-size: calc(var(--u) * 3); color: inherit; }
+      .sos-button { padding: calc(var(--u) * 1) calc(var(--u) * 1.5); background: rgba(18, 26, 40, 0.8); border: calc(var(--u) * 0.2) solid rgba(246, 239, 224, 0.5); border-radius: calc(var(--u) * 0.8); cursor: pointer; white-space: nowrap; text-align: left; }
+      .sos-button:focus-visible, .sos-seed input:focus-visible, .sos-row select:focus-visible, .sos-row input:focus-visible { outline: calc(var(--u) * 0.4) solid #ffd23f; outline-offset: calc(var(--u) * 0.3); }
+      .sos-button.sos-primary { background: rgba(120, 70, 20, 0.9); border-color: #ffd23f; font-weight: 700; }
+      .sos-seed { display: flex; flex-direction: column; gap: calc(var(--u) * 0.6); font-size: calc(var(--u) * 2.2); }
+      .sos-seed input { padding: calc(var(--u) * 0.8); background: rgba(10, 14, 24, 0.85); border: calc(var(--u) * 0.2) solid rgba(246, 239, 224, 0.5); border-radius: calc(var(--u) * 0.6); }
+      .sos-note { min-height: calc(var(--u) * 3); font-size: calc(var(--u) * 2.2); margin: calc(var(--u) * 1.5) 0 0; }
+      .sos-pause { z-index: 100; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0, 0, 0, 0.45); }
+      .sos-pause h2, .sos-panel h2 { margin: 0 0 calc(var(--u) * 3); font-size: calc(var(--u) * 5); }
+      .sos-panel { z-index: 200; background: #0c101a; box-sizing: border-box; padding: calc(var(--u) * 2.5); overflow: auto; }
+      .sos-panel h2 { font-size: calc(var(--u) * 4.5); }
+      .sos-panel { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, calc(var(--u) * 70)); max-height: 92vh; border-radius: calc(var(--u) * 1); }
+      .sos-form { display: flex; flex-direction: column; gap: calc(var(--u) * 1.2); }
+      .sos-row { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 1.5); font-size: calc(var(--u) * 2.4); }
+      .sos-row > span:first-child { flex: 1 1 auto; }
+      .sos-row input[type="range"] { flex: none; width: calc(var(--u) * 20); }
+      .sos-row select { background: rgba(10, 14, 24, 0.85); color: inherit; }
+      .sos-value { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+      .sos-actions { display: flex; justify-content: flex-end; gap: calc(var(--u) * 1.5); margin-top: calc(var(--u) * 2.5); }
+      .sos-actions .sos-button { text-align: center; width: calc(var(--u) * 18); }
+      .sos-pause .sos-list { width: calc(var(--u) * 34); }
     </style>
   </head>
   <body>

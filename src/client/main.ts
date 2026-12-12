@@ -63,6 +63,9 @@ import { floorLevelAt } from '../sim/items/pickups';
 import { pickInteractable } from '../sim/player/interaction';
 import { SHIP_SHAPE } from '../sim/ship/shipShape';
 import { PointerLockInput } from './input/pointerLock';
+import { MainMenu, parseSeed } from './ui/menu';
+import { PauseOverlay, nextPhase, type AppPhase, type FlowEvent } from './ui/pause';
+import { SettingsPanel, loadSettings, qualityPlan, rollFactorOf, saveSettings, type Settings } from './ui/settings';
 import { AudioEngine, type AudioFrame } from './audio/audioEngine';
 import { LocalInput } from './input/localInput';
 import { DebugHud } from './ui/debugHud';
@@ -92,13 +95,16 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 }
 
 const renderer = createRenderer(canvas);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(TUNING.camera.fovDeg, 1, 0.1, CAMERA_FAR_M);
 const sky = createSky(scene);
 const lights = createSceneLights(scene);
-let currentLook: LookName = 'clear';
+// Modo de prueba (DEV o VITE_TEST): arranca directo en partida salvo ?menu=1, así los e2e existentes no pasan por el título.
+const testMode = import.meta.env.DEV || import.meta.env.VITE_TEST === '1';
+const startsInMenu = !testMode || new URLSearchParams(window.location.search).get('menu') === '1';
+let appPhase: AppPhase = startsInMenu ? 'menu' : 'playing';
+let currentLook: LookName = startsInMenu ? 'dusk' : 'clear';
 const lookObjects = { renderer, sky, lights };
 applyLookPreset(currentLook, scene, lookObjects);
 
@@ -125,6 +131,10 @@ const rig = new CameraRig(camera, flyAllowed);
 const local = new LocalInput(() => pointer.pressedKeys);
 const pointer = new PointerLockInput(canvas, {
   onKeyPress: (code) => {
+    // Esc pausa (si el navegador lo entrega; con el bloqueo activo lo consume y se pausa al soltar el bloqueo). P alterna.
+    if (code === 'Escape') return flow('escape');
+    if (code === 'KeyP') return flow('toggle');
+    if (appPhase !== 'playing') return;
     if (code === 'F1') rig.toggleDebugFly();
     // R reinicia tras el fin de partida (PLAN.md M6.7). Con la partida en curso R sigue izando la vela (M3.5).
     if (code === 'KeyR' && sim.getState().phase !== 'playing') {
@@ -160,6 +170,8 @@ function installHud(target: HTMLCanvasElement): void {
 function resize(): void {
   const width = window.innerWidth;
   const height = window.innerHeight;
+  // Unidad de la interfaz (menús y ajustes): min(vw, vh) / 100.
+  document.documentElement.style.setProperty('--u', `${Math.min(width, height) / 100}px`);
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
@@ -172,7 +184,11 @@ resize();
 // En modo prueba se puede fijar con ?seed=N (las capturas de M5 necesitan un mundo reproducible).
 const testSeed = Number(new URLSearchParams(window.location.search).get('seed'));
 const seedFromUrl = (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') && testSeed > 0 ? testSeed : null;
-const seed = seedFromUrl ?? 1 + Math.floor(Math.random() * (2 ** 31 - 2));
+function randomSeed(): number {
+  return 1 + Math.floor(Math.random() * (2 ** 31 - 2));
+}
+/** Semilla de la partida o del menú de fondo. Zarpar la cambia (ver startFromMenu). */
+let currentSeed = seedFromUrl ?? randomSeed();
 // Escora inicial en grados (solo DEV o VITE_TEST, para capturas de agua de bodega con el barco inclinado).
 const rollParam = Number(new URLSearchParams(window.location.search).get('roll'));
 const rollRad = seedFromUrl !== null && rollParam !== 0 && Number.isFinite(rollParam) ? (rollParam * Math.PI) / 180 : 0;
@@ -191,7 +207,7 @@ function configureSim(s: Simulation): void {
   });
 }
 /** Simulación en curso. R la sustituye por una nueva con la misma semilla (ver `restartGame`). */
-let sim = await Simulation.create(seed);
+let sim = await Simulation.create(currentSeed);
 configureSim(sim);
 /** Avisos y motivo de derrota de la partida en curso (PLAN.md M6.7). Una instancia por simulación. */
 let hudEvents = new HudEvents();
@@ -256,6 +272,55 @@ const audio = new AudioEngine(1);
 const unlockAudio = (): void => audio.unlock();
 document.addEventListener('pointerdown', unlockAudio, { capture: true });
 document.addEventListener('keydown', unlockAudio, { capture: true });
+/** Veces que se pidió el bloqueo del puntero (con gesto de usuario). Lo lee el hook de prueba. */
+let pointerLockRequests = 0;
+function requestLock(): void {
+  pointerLockRequests += 1;
+  // requestPointerLock puede devolver promesa que se rechaza si el navegador lo niega.
+  const req = canvas!.requestPointerLock() as unknown;
+  if (req instanceof Promise) req.catch(() => {});
+}
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+// Ajustes (M13.3): un esquema, persistidos. Se aplican al arrancar y en cada cambio.
+const storage = safeStorage();
+let settings: Settings = loadSettings(storage);
+const settingsPanel = new SettingsPanel(
+  document.body,
+  settings,
+  storage,
+  (next) => {
+    settings = next;
+    applySettings();
+  },
+  () => settingsPanel.close(),
+);
+// Pantallas de título (M13.1) y pausa (M13.3). Ambas se muestran según la fase.
+const mainMenu = new MainMenu(
+  document.body,
+  {
+    start: (text) => void startFromMenu(text),
+    settings: () => settingsPanel.open(),
+  },
+  seedFromUrl !== null ? String(seedFromUrl) : '',
+);
+const pauseOverlay = new PauseOverlay(document.body, {
+  resume: () => {
+    flow('resume');
+    requestLock();
+  },
+  settings: () => settingsPanel.open(),
+  toMenu: () => void toMenu(),
+});
+// Bloqueo del puntero perdido (Esc del navegador, cambio de ventana) pausa la partida.
+document.addEventListener('pointerlockchange', () => {
+  if (!pointer.locked) flow('lockLost');
+});
 /** Eventos de la sim desde la última lectura del hook `events()` (acotado: no crece si nadie lo lee). */
 const eventLog: SimEvent[] = [];
 // Mundo visual (M5.4): islas, rocas y puerto con el mismo WorldSpec que usa la sim para sus colisores.
@@ -299,7 +364,7 @@ async function restartGame(): Promise<void> {
   try {
     sim.dispose();
     disposedSims += 1;
-    const next = await Simulation.create(seed);
+    const next = await Simulation.create(currentSeed);
     configureSim(next);
     sim = next;
     hudEvents = new HudEvents();
@@ -489,7 +554,7 @@ function render(alpha: number): void {
   // Primera persona: la pose del barco ya está en shipView.group (mismo alpha que la vista del jugador).
   const view = lerpPlayerView(viewPrev, viewCurr, alpha);
   if (view.frame === 'world') worldPersonPose(view, firstPerson);
-  else firstPersonPose(shipView.group, view, firstPerson);
+  else firstPersonPose(shipView.group, view, firstPerson, rollFactorOf(settings));
   // Sacudida y traspié (M8.4) con el tiempo de render del frame; en pausa no avanzan.
   dummyView.update(sim.getState().dummy);
   // Enemigos despiertos y restos (M9.5): solo los que la sim considera despiertos se dibujan.
@@ -626,6 +691,15 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST === '1') {
     },
     get seed() {
       return sim.getState().seed;
+    },
+    appPhase() {
+      return appPhase;
+    },
+    pointerLockRequests() {
+      return pointerLockRequests;
+    },
+    settings() {
+      return { ...settings };
     },
     pause() {
       paused = true;
@@ -791,7 +865,9 @@ function frame(now: number): void {
   // El ratón llega por eventos (PointerLockInput). La cámara libre (F1) vuela con las teclas del frame.
   rig.update(frameDelta, pointer.pressedKeys);
 
-  if (!paused && !restarting) {
+  if (appPhase === 'menu') updateMenuOrbit(frameDelta);
+  const simRunning = appPhase === 'playing' && !paused && !restarting;
+  if (simRunning) {
     acc += frameDelta;
     let steps = 0;
     const t0 = performance.now();
@@ -808,11 +884,95 @@ function frame(now: number): void {
   }
 
   render(Math.min(1, acc / DT));
-  const af = audioFrame(paused || restarting ? 0 : frameDelta);
+  const af = audioFrame(simRunning ? frameDelta : 0);
   if (af) audio.update(af);
 }
 
 /** Datos del audio de este frame, leídos de la sim y de la cámara. Solo lectura. */
+/** Aplica los ajustes a la cámara, la entrada, el audio, la calidad y la sacudida. */
+function applySettings(): void {
+  camera.fov = settings.fovDeg;
+  camera.updateProjectionMatrix();
+  local.setLookOptions(settings.sensitivity, settings.invertY);
+  shake.setStrength(settings.shakePct / 100);
+  audio.setBusVolume('music', settings.volMusicPct / 100);
+  audio.setBusVolume('sfx', settings.volSfxPct / 100);
+  audio.setBusVolume('ambience', settings.volAmbiencePct / 100);
+  audio.setBusVolume('ui', settings.volUiPct / 100);
+  const q = qualityPlan(settings.quality, window.devicePixelRatio);
+  renderer.setPixelRatio(q.pixelRatio);
+  resize();
+  lights.sun.shadow.mapSize.set(q.shadowMapPx, q.shadowMapPx);
+  if (lights.sun.shadow.map) {
+    lights.sun.shadow.map.dispose();
+    lights.sun.shadow.map = null;
+  }
+}
+
+/** Cambia el preset de luz y mar (dusk para el título, clear para jugar). */
+function setLook(name: LookName): void {
+  if (currentLook === name) return;
+  currentLook = name;
+  applyLookPreset(currentLook, scene, lookObjects);
+}
+
+/** Aplica una fase: muestra el título o la pausa, pausa el audio y suelta las teclas pegadas. */
+function syncPhase(): void {
+  mainMenu.hide();
+  pauseOverlay.hide();
+  if (appPhase === 'menu') mainMenu.show();
+  else if (appPhase === 'paused') pauseOverlay.show();
+  else settingsPanel.close();
+  audio.setPaused(appPhase === 'paused');
+  // Con el bloqueo activo el navegador manda los clics al canvas: el título y la pausa necesitan el puntero libre.
+  if (appPhase !== 'playing' && pointer.locked) document.exitPointerLock();
+  pointer.clear();
+  if (appPhase !== 'menu') viewOverride = null;
+  document.body.dataset.phase = appPhase;
+}
+
+/** Transición de fase (ui/pause.ts). La sim solo avanza en 'playing'. */
+function flow(event: FlowEvent): void {
+  const next = nextPhase(appPhase, event);
+  if (next === appPhase) return;
+  appPhase = next;
+  syncPhase();
+}
+
+/** Zarpar: semilla (vacía = aleatoria), nueva Simulation con dispose de la anterior, y bloqueo del puntero. */
+async function startFromMenu(text: string): Promise<void> {
+  currentSeed = parseSeed(text) ?? randomSeed();
+  setLook('clear');
+  // El gesto del clic en Zarpar debe ser síncrono: el bloqueo se pide antes del await.
+  requestLock();
+  await restartGame();
+  flow('start');
+}
+
+/** Menú (desde la pausa): vuelve al título con un mundo de fondo de la misma semilla. */
+async function toMenu(): Promise<void> {
+  setLook('dusk');
+  await restartGame();
+  flow('toMenu');
+}
+
+const menuOrbitTarget = new THREE.Vector3();
+const menuOrbitPos = new THREE.Vector3();
+let menuOrbitAngle = 0;
+const menuOrbitView = { pos: menuOrbitPos, target: menuOrbitTarget, noFog: false };
+/** Cámara lenta alrededor del barco para el título. Solo lee la sim; no la avanza. */
+function updateMenuOrbit(dtS: number): void {
+  menuOrbitAngle += TUNING.ui.menuOrbitRadPerS * dtS;
+  const ship = sim.getState().ship?.pos ?? { x: 0, y: 0, z: 0 };
+  menuOrbitTarget.set(ship.x, ship.y + 2, ship.z);
+  menuOrbitPos.set(
+    ship.x + TUNING.ui.menuOrbitRadiusM * Math.cos(menuOrbitAngle),
+    ship.y + TUNING.ui.menuOrbitHeightM,
+    ship.z + TUNING.ui.menuOrbitRadiusM * Math.sin(menuOrbitAngle),
+  );
+  viewOverride = menuOrbitView;
+}
+
 function audioFrame(dtS: number): AudioFrame | null {
   const st = sim.getState();
   if (!st.ship) return null;
@@ -848,4 +1008,7 @@ function audioFrame(dtS: number): AudioFrame | null {
     listener: { pos: { x: cam.x, y: cam.y, z: cam.z }, fwd: { x: compassFwd.x, y: compassFwd.y, z: compassFwd.z } },
   };
 }
+// Arranque: ajustes guardados y fase inicial (título o partida directa en modo prueba).
+applySettings();
+syncPhase();
 requestAnimationFrame(frame);

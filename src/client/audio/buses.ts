@@ -17,6 +17,9 @@ const BUS_DEFAULT: Record<BusName, number> = { music: 0.7, sfx: 0.9, ambience: 0
  * El limitador es un compresor con ratio 20 y umbral en el techo: aproxima un limitador de cresta. Se mide con el
  * AnalyserNode del máster, no se supone.
  */
+/** Ganancia del máster antes del limitador (lineal). Pausa la atenúa y la reanuda a este valor. */
+export const MASTER_GAIN = 0.7;
+
 export function createBuses(
   ctx: AudioContext,
   destination: AudioNode,
@@ -30,7 +33,7 @@ export function createBuses(
   limiter.release.value = 0.05;
 
   const master = own(ctx.createGain());
-  master.gain.value = 0.7;
+  master.gain.value = MASTER_GAIN;
   master.connect(limiter);
 
   const outAnalyser = own(ctx.createAnalyser());

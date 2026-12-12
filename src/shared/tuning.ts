@@ -25,6 +25,26 @@ export const TUNING = {
     headBobM: 0.03,
     headBobStrideM: 1.2,
   },
+  /** Menú, pausa y ajustes (PLAN.md M13.1 y M13.3). Solo cliente; la sim no los lee. */
+  ui: {
+    /** Rangos del esquema de ajustes. */
+    sensitivityMin: 0.0005,
+    sensitivityMax: 0.006,
+    fovMinDeg: 60,
+    fovMaxDeg: 100,
+    /** Porcentajes de roll y sacudida (0 a 100). */
+    pctMin: 0,
+    pctMax: 100,
+    /** Ganancia del audio en pausa (lineal, 0 a 1): atenuado, no mudo. */
+    pausedBusGain: 0.25,
+    /** Cámara orbital del título sobre el barco: radio (m), altura (m) y velocidad angular (rad/s). */
+    menuOrbitRadiusM: 40,
+    menuOrbitHeightM: 8,
+    menuOrbitRadPerS: 0.04,
+    /** Calidad: pixel ratio máximo (Baja fija, Media 1, Alta = min(dpr, tope)) y mapa de sombras (px). */
+    qualityPixelRatio: { low: 0.75, medium: 1, highCap: 1.5 },
+    qualityShadowMapPx: { low: 1024, medium: 2048, high: 2048 },
+  },
   /** Olas Gerstner compartidas por CPU y GPU (PLAN.md §1.7 y §2.2). */
   waves: {
     /** Longitudes de onda (m). */

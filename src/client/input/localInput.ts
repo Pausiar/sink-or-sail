@@ -50,10 +50,18 @@ export class LocalInput implements InputSource {
   /** `held` devuelve los códigos de tecla (event.code) pulsados ahora mismo. */
   constructor(
     private readonly held: () => ReadonlySet<string>,
-    private readonly sensitivity: number = MOUSE_LOOK_SENSITIVITY,
+    private sensitivity: number = MOUSE_LOOK_SENSITIVITY,
   ) {
     this.bindings = new DebugBindings(held);
   }
+
+  /** Ajustes de mirada (M13.3): sensibilidad en rad/píxel e inversión del eje Y. Se aplican desde el tick siguiente. */
+  setLookOptions(sensitivity: number, invertY: boolean): void {
+    this.sensitivity = sensitivity;
+    this.invertY = invertY;
+  }
+
+  private invertY = false;
 
   /** Suma un evento de ratón (píxeles). Nada se descarta: el tick siguiente entrega la suma completa. */
   onMouseMove(dx: number, dy: number): void {
@@ -141,7 +149,7 @@ export class LocalInput implements InputSource {
     // Mover el ratón a la derecha (dx > 0) gira a la derecha: el yaw disminuye (ver rightVector en camera.ts).
     // Mover hacia abajo (dy > 0) mira hacia abajo: el pitch disminuye.
     frame.lookYawDelta = -this.mouseDx * this.sensitivity;
-    frame.lookPitchDelta = -this.mouseDy * this.sensitivity;
+    frame.lookPitchDelta = (this.invertY ? 1 : -1) * this.mouseDy * this.sensitivity;
     this.mouseDx = 0;
     this.mouseDy = 0;
     return frame;

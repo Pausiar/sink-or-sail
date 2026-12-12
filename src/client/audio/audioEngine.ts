@@ -1,13 +1,14 @@
 // Motor de audio del cliente (PLAN.md M12.1 a M12.4). Solo lee estado y eventos de la sim; nunca la modifica ni usa su
 // reloj. El AudioContext se crea en el primer gesto del usuario (unlock), no antes: así el navegador lo deja arrancar.
 import type { SimEvent } from '../../sim/simulation';
-import { createBuses, setBusVolume, type Buses } from './buses';
+import { createBuses, MASTER_GAIN, setBusVolume, type Buses } from './buses';
+import { TUNING } from '../../shared/tuning';
 import { Creaks } from './creaks';
 import { NodeLedger } from './ledger';
 import { makePinkBuffer, makeWhiteBuffer } from './noise';
 import { OceanAmbience } from './ocean';
 import { Sequencer, type Intensity, type MusicState } from './music';
-import { creakIntensity, mulberry32, PITCH_JITTER_STEPS, type BusName } from './mix';
+import { BUS_NAMES, creakIntensity, mulberry32, PITCH_JITTER_STEPS, type BusName } from './mix';
 import { SfxPlayer } from './sfx';
 import { Synth, type Pos } from './synth';
 import { WindAmbience } from './wind';
@@ -118,6 +119,10 @@ export class AudioEngine {
     const own = this.ledger.own;
     const free = (n: AudioNode): void => this.ledger.free(n);
     this.buses = createBuses(ctx, ctx.destination, own);
+    for (const name of BUS_NAMES) {
+      const v = this.busVolumes[name];
+      if (v !== undefined) setBusVolume(this.buses, name, v, ctx);
+    }
     const white = makeWhiteBuffer(ctx, 2, this.rng);
     const pink = makePinkBuffer(ctx, 4, this.rng);
     const amb = this.buses.inputs.ambience;
@@ -182,10 +187,21 @@ export class AudioEngine {
     li.upZ.value = 0;
   }
 
+  /** Pausa: atenúa el máster (no lo silencia) con una rampa corta; al reanudar vuelve a MASTER_GAIN. */
+  setPaused(paused: boolean): void {
+    if (this.ctx && this.buses) {
+      this.buses.master.gain.setTargetAtTime(paused ? TUNING.ui.pausedBusGain : MASTER_GAIN, this.ctx.currentTime, 0.1);
+    }
+  }
+
   /** Volumen de un bus (0..1). Lo usarán los ajustes (M13). */
   setBusVolume(name: BusName, volume: number): void {
+    this.busVolumes[name] = volume;
     if (this.ctx && this.buses) setBusVolume(this.buses, name, volume, this.ctx);
   }
+
+  /** Volúmenes pedidos antes de crear los buses: se aplican al construirlos (los ajustes pueden llegar antes del gesto). */
+  private readonly busVolumes: Partial<Record<BusName, number>> = {};
 
   /** Medidas para pruebas y para el hook `__game.audio()`: estado, nodos vivos, voces, música, picos y RMS por bus. */
   stats(): AudioStats | null {

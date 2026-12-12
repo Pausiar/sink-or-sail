@@ -1140,3 +1140,50 @@ No hecho (límites):
 - NO hecho: cubo y cofre sin evento; colisión (`ShipCollided`) no se dispara en la escena ruidosa (los hooks solo
   escriben estado); parche → parada del bucle del agujero no tiene e2e; "isla con enemigos" aproximada por distancia;
   la variación ±8 % solo se prueba en unitario; sin escucha humana de las grabaciones.
+
+## M13.1 y M13.3 · Título, pausa y ajustes (cliente)
+
+- Modo de prueba: con `DEV` o `VITE_TEST=1` la partida arranca directa en `playing` (los e2e existentes no pasan por el
+  título). `?menu=1` fuerza el título. Sin `VITE_TEST` (build de producción) siempre arranca en el título.
+- Fases (`src/client/ui/pause.ts`, `nextPhase`, función pura con unitario): `menu` → `playing` con Zarpar; `playing` →
+  `paused` con Esc, con la pérdida del bloqueo del puntero o con P; `paused` → `playing` con P o Seguir; Menú vuelve
+  al título. La sim solo avanza en `playing`; en pausa el máster del audio baja a `TUNING.ui.pausedBusGain` (no mudo).
+- Título (`src/client/ui/menu.ts`): fondo = el mundo real con la cámara orbitando el barco (`updateMenuOrbit` en
+  `main.ts`, solo lee la sim y no la avanza), preset `dusk`. Botones Zarpar / Semilla / Ajustes / Cómo jugar. Flechas
+  mueven el foco y Enter activa. Zarpar: `parseSeed` (vacío = aleatoria, número = ese número, texto = hash FNV-1a),
+  pide el bloqueo del puntero con el gesto y crea la sim con `restartGame` (dispose de la anterior).
+- Ajustes (`src/client/ui/settings.ts`): un esquema (`SETTINGS_SCHEMA`) que da rangos, valores por defecto, etiquetas
+  y el panel. Persisten en `localStorage` con `sink-or-sail.settings` y versión 1; JSON roto, otra versión o
+  almacenamiento que lanza → valores por defecto. Rangos y tabla de calidad en `src/shared/tuning.ts` (`ui`).
+  Por defecto se mantienen sensibilidad 0,0022, FOV 75, balanceo 50 % (= rollFactor 0,5) y sacudida 100 %.
+- Efectos de los ajustes: sensibilidad e invertir Y (`LocalInput.setLookOptions`), FOV (cámara), balanceo
+  (`firstPersonPose`, parámetro `rollFactor`), sacudida (`TraumaShake.setStrength`), volúmenes por bus
+  (`AudioEngine.setBusVolume`; si se piden antes del gesto se guardan y se aplican al crear los buses),
+  calidad = pixel ratio y tamaño del mapa de sombras (aplicado en vivo).
+- Bug encontrado y arreglado: con el bloqueo activo el navegador manda los clics al canvas, así que tras P (o Esc sin
+  soltar el bloqueo) los botones de pausa no recibían clics. Ahora `syncPhase` suelta el bloqueo fuera de `playing`.
+- Hooks nuevos: `__game.appPhase()`, `__game.pointerLockRequests()`, `__game.settings()`.
+- Medidas (e2e `tests/e2e/menu.spec.ts`, 9 + 3 + 3 tests): carga en frío → Zarpar → `playing` y bloqueo pedido;
+  Esc → la sim no avanza en 2 s (tick 30 → 30); P reanuda y el tick sube; Seguir reanuda; ajustes persisten tras
+  recargar; JSON corrupto → valores por defecto; navegación por teclado; semilla 4242 → `seed === 4242`.
+  Layout en 1280×720, 1920×1080 y 2560×1080: cajas del título y botones dentro de la ventana, sin solape, sin
+  desbordar su texto; el panel de ajustes dentro de la ventana y las filas sin solapes.
+- Unitarios: `tests/unit/settings.test.ts` (saneado, persistencia, calidad, esquema), `tests/unit/pauseFlow.test.ts`
+  (fases y semilla), `tests/unit/lookOptions.test.ts` (sensibilidad e invertir Y).
+- Capturas (1280×720, 1920×1080, 2560×1080): `captures/M13/menu-*.png`, `pausa-*.png`, `ajustes-*.png`. Escritas
+  por el e2e. Vistas: el título se lee bien sobre el atardecer, el barco queda a la derecha del título; la pausa
+  muestra el HUD de prueba (panel de depuración y línea de ayuda de VITE_TEST), que no es el de producción; en la
+  línea de ayuda, el texto queda bajo la barra de vida (solape del HUD previo, no de M13). PENDIENTE DE REVISIÓN HUMANA.
+- Defecto plantado y revertido: `simRunning` sin la comprobación de fase (la pausa no detiene la sim) → el e2e de
+  pausa falla (tick 50 → 85 durante la pausa). Revertido; `main.ts` sin DEFECTO.
+- Gates: tsc OK; purity OK; vitest 67 archivos / 569 tests OK; build OK; scene-audit 0.
+- NO hecho (M13.1/M13.3):
+  - "Cómo jugar" es un texto provisional ("Próximamente"); la pantalla de controles es M13.4.
+  - Reasignación de teclas con intercambio: no hecha (los controles están fijos en `localInput.ts`/`bindings.ts`).
+  - Subtítulos de sonidos importantes: no hay toggle ni subtítulos (no se añadió el ajuste para que no haga nada).
+  - Calidad: densidad del océano y vegetación no son ajustables (la malla del océano y las palmeras se crean una vez
+    al arrancar); solo se aplican pixel ratio y sombras.
+  - Alta usa min(dpr, 1,5) según el plan; antes era min(dpr, 2). En pantallas de alta densidad se ve algo menos nítido.
+  - Esc con el bloqueo activo lo consume el navegador: la pausa se activa al soltar el bloqueo (verificado en
+    headless con el Esc del test, que llega a la página sin bloqueo).
+  - Sin revisión humana de las capturas ni de la sensación del título.

@@ -40,6 +40,12 @@ export interface GameHooks {
   /** true cuando la sim está creada y se ha dibujado el primer frame. */
   readonly ready: boolean;
   readonly seed: number;
+  /** Fase de la aplicación: 'menu' (título), 'playing' (partida) o 'paused' (pausa). */
+  appPhase(): 'menu' | 'playing' | 'paused';
+  /** Veces que se pidió el bloqueo del puntero con gesto (Zarpar, Seguir, P). */
+  pointerLockRequests(): number;
+  /** Copia de los ajustes vigentes (esquema de ui/settings.ts). */
+  settings(): Record<string, number | boolean | string>;
   pause(): void;
   resume(): void;
   /** Avanza n ticks de sim de forma síncrona (funciona en pausa) y renderiza. */
